@@ -265,6 +265,10 @@ select{height:26px;background:#111116;border:1px solid var(--line);border-radius
 .pdf-editor{position:fixed;inset:56px 0 0;background:#0c0c0f;z-index:60;display:none;flex-direction:column}
 .pdf-editor.on{display:flex;animation:pein .16s ease}
 @keyframes pein{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.pe-zoom{display:flex;align-items:center;gap:1px;margin:0 2px}
+.pe-zoomv{background:transparent;border:0;color:#a3a3b2;font-size:11px;min-width:46px;cursor:pointer;
+  padding:5px 2px;border-radius:6px;font-variant-numeric:tabular-nums}
+.pe-zoomv:hover{background:#26262e;color:#dcdce4}
 .pe-row{display:flex;align-items:center;gap:9px;padding:0 12px;height:48px;border-bottom:1px solid var(--line);
   background:#191920;flex:none;overflow-x:auto;scrollbar-width:none}
 .pe-row::-webkit-scrollbar{height:0}
@@ -287,7 +291,7 @@ select{height:26px;background:#111116;border:1px solid var(--line);border-radius
 .pe-tool.labeled .ico{width:14px;height:14px}
 .pe-sep{width:1px;height:20px;background:var(--line);margin:0 3px;flex:none}
 
-.pe-stage{flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;padding:30px;
+.pe-stage{flex:1;overflow:auto;display:flex;padding:30px;
   background:#0c0c0f;background-image:radial-gradient(#16161c 1px,transparent 1px);background-size:22px 22px}
 .pe-canvas-wrap{position:relative;margin:auto;flex:none;background:#fff;
   box-shadow:0 16px 50px rgba(0,0,0,.68),0 0 0 1px #35353f}

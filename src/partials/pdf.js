@@ -23,7 +23,7 @@ const PDFTOOL = (function () {
 
   const E = {
     page: null, tool: 'select', color: '#e5484d', width: 3, fontSize: 18,
-    sel: null, drag: null, hover: null, k: 1, dpr: 1, base: null, baseScale: 0, sb2: null, tmpCover: null, tmpCovers: null, lockHover: 0
+    sel: null, drag: null, hover: null, k: 1, dpr: 1, zoom: 1, base: null, baseScale: 0, sb2: null, tmpCover: null, tmpCovers: null, lockHover: 0
   };
 
   /* ---------- 引擎 ---------- */
@@ -629,6 +629,7 @@ const PDFTOOL = (function () {
     E.baseScale = 0;
     E.sb2 = null;
     E.tmpCover = null;
+    E.zoom = 1;
     if (!p.hist.length) { p.hist = [JSON.stringify(p.ann)]; p.hi = 0; }
     if (!p.w) {
       const f = files.find(x => x.id === p.src);
@@ -648,20 +649,42 @@ const PDFTOOL = (function () {
     layoutEditor();
   }
 
-  function layoutEditor() {
+  let zoomTimer = 0;
+  function layoutEditor(fast) {
     const p = E.page;
     if (!p) return;
     const { dw, dh } = dims(p);
     const r = stageEl.getBoundingClientRect();
     const availW = Math.max(220, r.width - 80);
     const availH = Math.max(220, r.height - 80);
-    E.k = Math.min(availW / dw, availH / dh, 2.4);
-    E.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const fit = Math.min(availW / dw, availH / dh, 2.4);
+    // 用户缩放只作用于画布，顶栏与工具栏不受影响
+    E.k = Math.min(fit * E.zoom, 4);
+    // 放大到一定程度后不再叠加设备像素比，避免画布内存爆掉
+    E.dpr = E.k > 1.8 ? 1 : Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.max(1, Math.round(dw * E.k * E.dpr));
     canvas.height = Math.max(1, Math.round(dh * E.k * E.dpr));
     canvas.style.width = (dw * E.k) + 'px';
     canvas.style.height = (dh * E.k) + 'px';
-    ensureBase().then(paintEditor);
+    updateZoomLabel();
+    if (fast) {
+      // 连续缩放时先用现有底图重绘，稳定后再按新比例重渲染，避免卡顿
+      paintEditor();
+      clearTimeout(zoomTimer);
+      zoomTimer = setTimeout(() => { ensureBase().then(paintEditor); }, 200);
+    } else {
+      ensureBase().then(paintEditor);
+    }
+  }
+
+  function setZoom(z) {
+    E.zoom = Math.max(0.3, Math.min(5, z));
+    layoutEditor(true);
+  }
+
+  function updateZoomLabel() {
+    const el = $('#peZoomV');
+    if (el) el.textContent = Math.round(E.zoom * 100) + '%';
   }
 
   async function ensureBase(force) {
@@ -1173,6 +1196,16 @@ const PDFTOOL = (function () {
 
   $('#peRotL').addEventListener('click', () => rotatePage(E.page, -90));
   $('#peRotR').addEventListener('click', () => rotatePage(E.page, 90));
+
+  /* ---------- 画布缩放（只缩放文件，界面不动） ---------- */
+  $('#peZoomIn').addEventListener('click', () => setZoom(E.zoom * 1.15));
+  $('#peZoomOut').addEventListener('click', () => setZoom(E.zoom / 1.15));
+  $('#peZoomV').addEventListener('click', () => setZoom(1));
+  stageEl.addEventListener('wheel', e => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    setZoom(E.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12));
+  }, { passive: false });
   function rotatePage(p, deg) {
     if (!p) return;
     p.rot = ((p.rot + deg) % 360 + 360) % 360;

@@ -265,6 +265,10 @@ select{height:26px;background:#111116;border:1px solid var(--line);border-radius
 .pdf-editor{position:fixed;inset:56px 0 0;background:#0c0c0f;z-index:60;display:none;flex-direction:column}
 .pdf-editor.on{display:flex;animation:pein .16s ease}
 @keyframes pein{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.pe-zoom{display:flex;align-items:center;gap:1px;margin:0 2px}
+.pe-zoomv{background:transparent;border:0;color:#a3a3b2;font-size:11px;min-width:46px;cursor:pointer;
+  padding:5px 2px;border-radius:6px;font-variant-numeric:tabular-nums}
+.pe-zoomv:hover{background:#26262e;color:#dcdce4}
 .pe-row{display:flex;align-items:center;gap:9px;padding:0 12px;height:48px;border-bottom:1px solid var(--line);
   background:#191920;flex:none;overflow-x:auto;scrollbar-width:none}
 .pe-row::-webkit-scrollbar{height:0}
@@ -287,7 +291,7 @@ select{height:26px;background:#111116;border:1px solid var(--line);border-radius
 .pe-tool.labeled .ico{width:14px;height:14px}
 .pe-sep{width:1px;height:20px;background:var(--line);margin:0 3px;flex:none}
 
-.pe-stage{flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;padding:30px;
+.pe-stage{flex:1;overflow:auto;display:flex;padding:30px;
   background:#0c0c0f;background-image:radial-gradient(#16161c 1px,transparent 1px);background-size:22px 22px}
 .pe-canvas-wrap{position:relative;margin:auto;flex:none;background:#fff;
   box-shadow:0 16px 50px rgba(0,0,0,.68),0 0 0 1px #35353f}
@@ -624,6 +628,15 @@ select{height:26px;background:#111116;border:1px solid var(--line);border-radius
       <button class="iconbtn" id="peRotR" title="整页右转 90°">
         <svg class="ico" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9h-8.5a6.5 6.5 0 0 0 0 13H15"/></svg>
       </button>
+      <span class="pe-zoom">
+        <button class="iconbtn" id="peZoomOut" title="缩小（Ctrl + 滚轮）">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M6 12h12"/></svg>
+        </button>
+        <button class="pe-zoomv" id="peZoomV" title="点击恢复 100%">100%</button>
+        <button class="iconbtn" id="peZoomIn" title="放大（Ctrl + 滚轮）">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg>
+        </button>
+      </span>
       <button class="iconbtn" id="pePrev" title="上一页">
         <svg class="ico" viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg>
       </button>
@@ -1811,7 +1824,7 @@ const PDFTOOL = (function () {
 
   const E = {
     page: null, tool: 'select', color: '#e5484d', width: 3, fontSize: 18,
-    sel: null, drag: null, hover: null, k: 1, dpr: 1, base: null, baseScale: 0, sb2: null, tmpCover: null, tmpCovers: null, lockHover: 0
+    sel: null, drag: null, hover: null, k: 1, dpr: 1, zoom: 1, base: null, baseScale: 0, sb2: null, tmpCover: null, tmpCovers: null, lockHover: 0
   };
 
   /* ---------- 引擎 ---------- */
@@ -2417,6 +2430,7 @@ const PDFTOOL = (function () {
     E.baseScale = 0;
     E.sb2 = null;
     E.tmpCover = null;
+    E.zoom = 1;
     if (!p.hist.length) { p.hist = [JSON.stringify(p.ann)]; p.hi = 0; }
     if (!p.w) {
       const f = files.find(x => x.id === p.src);
@@ -2436,20 +2450,42 @@ const PDFTOOL = (function () {
     layoutEditor();
   }
 
-  function layoutEditor() {
+  let zoomTimer = 0;
+  function layoutEditor(fast) {
     const p = E.page;
     if (!p) return;
     const { dw, dh } = dims(p);
     const r = stageEl.getBoundingClientRect();
     const availW = Math.max(220, r.width - 80);
     const availH = Math.max(220, r.height - 80);
-    E.k = Math.min(availW / dw, availH / dh, 2.4);
-    E.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const fit = Math.min(availW / dw, availH / dh, 2.4);
+    // 用户缩放只作用于画布，顶栏与工具栏不受影响
+    E.k = Math.min(fit * E.zoom, 4);
+    // 放大到一定程度后不再叠加设备像素比，避免画布内存爆掉
+    E.dpr = E.k > 1.8 ? 1 : Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.max(1, Math.round(dw * E.k * E.dpr));
     canvas.height = Math.max(1, Math.round(dh * E.k * E.dpr));
     canvas.style.width = (dw * E.k) + 'px';
     canvas.style.height = (dh * E.k) + 'px';
-    ensureBase().then(paintEditor);
+    updateZoomLabel();
+    if (fast) {
+      // 连续缩放时先用现有底图重绘，稳定后再按新比例重渲染，避免卡顿
+      paintEditor();
+      clearTimeout(zoomTimer);
+      zoomTimer = setTimeout(() => { ensureBase().then(paintEditor); }, 200);
+    } else {
+      ensureBase().then(paintEditor);
+    }
+  }
+
+  function setZoom(z) {
+    E.zoom = Math.max(0.3, Math.min(5, z));
+    layoutEditor(true);
+  }
+
+  function updateZoomLabel() {
+    const el = $('#peZoomV');
+    if (el) el.textContent = Math.round(E.zoom * 100) + '%';
   }
 
   async function ensureBase(force) {
@@ -2961,6 +2997,16 @@ const PDFTOOL = (function () {
 
   $('#peRotL').addEventListener('click', () => rotatePage(E.page, -90));
   $('#peRotR').addEventListener('click', () => rotatePage(E.page, 90));
+
+  /* ---------- 画布缩放（只缩放文件，界面不动） ---------- */
+  $('#peZoomIn').addEventListener('click', () => setZoom(E.zoom * 1.15));
+  $('#peZoomOut').addEventListener('click', () => setZoom(E.zoom / 1.15));
+  $('#peZoomV').addEventListener('click', () => setZoom(1));
+  stageEl.addEventListener('wheel', e => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    setZoom(E.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12));
+  }, { passive: false });
   function rotatePage(p, deg) {
     if (!p) return;
     p.rot = ((p.rot + deg) % 360 + 360) % 360;
