@@ -1,0 +1,146 @@
+<section class="view" id="view-pdf">
+  <div class="pdf-layout">
+    <aside class="pdf-side">
+      <div class="side-head">文件 <span id="pdfFileCount" style="color:#5f5f70"></span></div>
+      <div class="file-list" id="pdfFiles"></div>
+      <button class="btn block" id="btnAddPdf">+ 上传 PDF</button>
+      <p class="hint">也可以把 PDF 直接拖到右边任意位置。支持一次选多个文件，页面按列表顺序合并成一份。</p>
+      <div style="flex:1"></div>
+      <div class="side-head" style="margin-bottom:2px">怎么编辑</div>
+      <p class="hint">点缩略图进入页面编辑器。想改原文就切到「改字」工具，点原来的文字直接替换（原位置会被盖住并写上你输入的新字）；想去水印就点「去水印」工具直接点水印，或用顶栏「智能去水印」批量识别。</p>
+    </aside>
+
+    <div class="pdf-main">
+      <div class="pdf-toolbar">
+        <span id="pdfStat">尚未添加文件</span>
+        <div class="spacer"></div>
+        <button class="btn ghost" id="btnDetectWm">智能去水印</button>
+        <button class="btn ghost" id="btnRotateAll">全部旋转</button>
+        <button class="btn ghost danger" id="btnClearPages">清空</button>
+      </div>
+      <div class="page-grid" id="pdfGrid"></div>
+    </div>
+
+    <aside class="pdf-side right">
+      <div class="side-head">导出设置</div>
+      <div class="field">
+        <label>编辑页清晰度</label>
+        <select id="expDpi">
+          <option value="120">120 DPI · 体积小</option>
+          <option value="150">150 DPI · 一般</option>
+          <option value="220" selected>220 DPI · 推荐</option>
+          <option value="300">300 DPI · 印刷</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>水印文字（可留空）</label>
+        <input type="text" id="wmText" value="" placeholder="建议英文/数字">
+      </div>
+      <div class="grid2">
+        <div class="field"><label>水印字号</label><input type="number" id="wmSize" value="54" min="8" max="240"></div>
+        <div class="field"><label>不透明度 %</label><input type="number" id="wmOpacity" value="14" min="2" max="100"></div>
+      </div>
+      <label class="chk" style="margin:2px 0 12px"><input type="checkbox" id="optPageNum"> 页脚添加页码</label>
+      <div class="field">
+        <label>文件名</label>
+        <input type="text" id="pdfName" value="E按手印PDF-输出">
+      </div>
+      <button class="btn primary block" id="btnExportPdf" style="height:38px">导出并下载 PDF</button>
+      <p class="hint">没动过的页面原样保留矢量文字与分辨率；改过字或去过水印的页面会按上面的清晰度转成图片，建议 220 以上，否则小字会发虚。</p>
+      <div style="flex:1"></div>
+      <div class="side-head">页面信息</div>
+      <div class="meta" style="padding:0"><span id="pdfPageCount">0 页</span><span id="pdfSizeInfo"></span></div>
+    </aside>
+  </div>
+
+  <div class="pdf-editor" id="pdfEditor">
+    <div class="pe-row">
+      <button class="btn" id="peBack">← 页面列表</button>
+      <span class="pe-pageinfo" id="peInfo">第 1 页</span>
+      <div class="pe-tools">
+        <button class="pe-tool active" data-pe="select" title="选择 / 移动（拖动已添加的元素）">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M5 3.5 18.5 11l-5.6 1.6-2.2 5.6z"/></svg>
+        </button>
+        <button class="pe-tool labeled" data-pe="retouch" title="改字：点任意一行原文即可替换（也可直接双击原文）">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M4 5.5h9M8.5 5.5V19M6 19h5"/><path d="M14 19l-1-3 5.5-5.5 3 3L16 19z"/></svg>
+          <span>改字</span>
+        </button>
+        <span class="pe-sep"></span>
+        <button class="pe-tool" data-pe="text" title="添加文字">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M5 5.5h14M12 5.5V19M9 19h6"/></svg>
+        </button>
+        <button class="pe-tool" data-pe="draw" title="手写 / 签名">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M15.5 4.5 19.5 8.5 10 18H6v-4z"/><path d="M4 21c2.6 0 3.6-1.4 4-4"/></svg>
+        </button>
+        <button class="pe-tool" data-pe="high" title="荧光高亮">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M4 19h7l9-9-4-4-9 9z"/><path d="M4 21h16"/></svg>
+        </button>
+        <button class="pe-tool" data-pe="rect" title="矩形框">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1.6"/></svg>
+        </button>
+        <button class="pe-tool" data-pe="ellipse" title="椭圆框">
+          <svg class="ico" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8.2" ry="6.4"/></svg>
+        </button>
+        <button class="pe-tool" data-pe="line" title="直线">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M5 19 19 5"/></svg>
+        </button>
+        <button class="pe-tool" data-pe="arrow" title="箭头">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M5 19 19 5"/><path d="M19 5h-5.5M19 5v5.5"/></svg>
+        </button>
+        <button class="pe-tool" data-pe="white" title="白块遮盖（涂改）">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1.5" fill="currentColor" stroke="none" opacity=".75"/></svg>
+        </button>
+        <button class="pe-tool" data-pe="image" title="插入图片 / 签名图">
+          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m5 18 5-5 4 3 3-2 3 3"/></svg>
+        </button>
+        <button class="pe-tool" data-pe="wm" title="点一下水印就抹掉">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M12 3.5c3 3.4 5.5 6.3 5.5 9.4a5.5 5.5 0 0 1-11 0c0-3.1 2.5-6 5.5-9.4z"/><path d="M4 20 20 4"/></svg>
+        </button>
+        <button class="pe-tool" data-pe="erase" title="点选删除元素">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M7.5 20H20"/><path d="m4 15 7-7 6 6-4.5 4.5H8z"/></svg>
+        </button>
+      </div>
+      <button class="iconbtn" id="peUndo" title="撤销 Ctrl+Z">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h8.5a6.5 6.5 0 0 1 0 13H9"/></svg>
+      </button>
+      <button class="iconbtn" id="peRedo" title="重做 Ctrl+Shift+Z">
+        <svg class="ico" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9h-8.5a6.5 6.5 0 0 0 0 13H15"/></svg>
+      </button>
+      <div class="spacer"></div>
+      <button class="iconbtn" id="peRotL" title="整页左转 90°">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h8.5a6.5 6.5 0 0 1 0 13H9"/></svg>
+      </button>
+      <button class="iconbtn" id="peRotR" title="整页右转 90°">
+        <svg class="ico" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9h-8.5a6.5 6.5 0 0 0 0 13H15"/></svg>
+      </button>
+      <button class="iconbtn" id="pePrev" title="上一页">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg>
+      </button>
+      <button class="iconbtn" id="peNext" title="下一页">
+        <svg class="ico" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>
+      </button>
+      <button class="btn primary" id="peDone">完成</button>
+    </div>
+
+    <div class="pe-row opts">
+      <span class="lab">颜色</span>
+      <input type="color" id="peColor" value="#e5484d">
+      <div class="sep"></div>
+      <span class="lab">粗细</span>
+      <input type="range" id="peWidth" min="1" max="24" value="3">
+      <span class="val" id="peWidthV">3</span>
+      <div class="sep"></div>
+      <span class="lab" id="peFontLab">字号</span>
+      <input type="range" id="peFont" min="8" max="96" value="18">
+      <span class="val" id="peFontV">18</span>
+      <div class="sep"></div>
+      <button class="btn ghost" id="peDelSel" disabled>删除选中</button>
+      <button class="btn ghost" id="peClearPage">清除本页标注</button>
+      <span class="pe-hint" id="peHint"></span>
+    </div>
+
+    <div class="pe-stage" id="peStage">
+      <div class="pe-canvas-wrap" id="peWrap"><canvas id="peCanvas"></canvas></div>
+    </div>
+  </div>
+</section>
