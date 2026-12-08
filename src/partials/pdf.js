@@ -1284,7 +1284,6 @@ const PDFTOOL = (function () {
     card.innerHTML =
       '<div class="up-ico"><svg class="ico" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 18v-5M9.5 15.5 12 13l2.5 2.5"/></svg></div>' +
       '<b>上传 PDF，或直接把文件拖进来</b>' +
-      '<span>点击这里选择文件，支持一次选多个。上传后可以旋转、删除、排序页面，并直接在上面写字、手写、高亮、盖白块、插图片。</span>' +
       '<span class="btn primary">选择 PDF 文件</span>';
     card.addEventListener('click', pickFile);
     grid.appendChild(card);

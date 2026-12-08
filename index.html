@@ -334,7 +334,7 @@ select{height:26px;background:#111116;border:1px solid var(--line);border-radius
 <header class="topbar">
   <div class="brand">
     <span class="mark"></span>
-    <div><b>EasyPDF</b><small>PDF 编辑 · 去水印 · 改字</small></div>
+    <div><b>EasyPDF</b></div>
   </div>
   <nav class="tabs">
     <button class="tab active" data-view="image">图像编辑</button>
@@ -3072,7 +3072,6 @@ const PDFTOOL = (function () {
     card.innerHTML =
       '<div class="up-ico"><svg class="ico" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 18v-5M9.5 15.5 12 13l2.5 2.5"/></svg></div>' +
       '<b>上传 PDF，或直接把文件拖进来</b>' +
-      '<span>点击这里选择文件，支持一次选多个。上传后可以旋转、删除、排序页面，并直接在上面写字、手写、高亮、盖白块、插图片。</span>' +
       '<span class="btn primary">选择 PDF 文件</span>';
     card.addEventListener('click', pickFile);
     grid.appendChild(card);
