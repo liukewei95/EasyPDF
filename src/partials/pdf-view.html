@@ -1,15 +1,5 @@
 <section class="view" id="view-pdf">
   <div class="pdf-layout">
-    <aside class="pdf-side">
-      <div class="side-head">文件 <span id="pdfFileCount" style="color:#5f5f70"></span></div>
-      <div class="file-list" id="pdfFiles"></div>
-      <button class="btn block" id="btnAddPdf">+ 上传 PDF</button>
-      <p class="hint">也可以把 PDF 直接拖到右边任意位置。支持一次选多个文件，页面按列表顺序合并成一份。</p>
-      <div style="flex:1"></div>
-      <div class="side-head" style="margin-bottom:2px">怎么编辑</div>
-      <p class="hint">点缩略图进入页面编辑器。想改原文就切到「改字」工具，点原来的文字直接替换（原位置会被盖住并写上你输入的新字）；想去水印就点「去水印」工具直接点水印，或用顶栏「智能去水印」批量识别。</p>
-    </aside>
-
     <div class="pdf-main">
       <div class="pdf-toolbar">
         <span id="pdfStat">尚未添加文件</span>
@@ -22,7 +12,10 @@
     </div>
 
     <aside class="pdf-side right">
-      <div class="side-head">导出设置</div>
+      <div class="side-head">文件 <span id="pdfFileCount" style="color:#5f5f70"></span></div>
+      <div class="file-list" id="pdfFiles"></div>
+      <button class="btn block" id="btnAddPdf">+ 上传 PDF</button>
+      <div class="side-head" style="margin-top:4px">导出设置</div>
       <div class="field">
         <label>编辑页清晰度</label>
         <select id="expDpi">

@@ -185,7 +185,7 @@ select{height:26px;background:#111116;border:1px solid var(--line);border-radius
 .helplist b{color:#fff;font-weight:500}
 
 /* ---------- pdf ---------- */
-.pdf-layout{flex:1;display:grid;grid-template-columns:214px minmax(0,1fr) 286px;min-height:0}
+.pdf-layout{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 286px;min-height:0}
 .pdf-side{background:#15151a;display:flex;flex-direction:column;padding:12px;gap:10px;overflow-y:auto;
   border-right:1px solid var(--line);min-width:0}
 .pdf-side.right{border-right:0;border-left:1px solid var(--line)}
@@ -193,6 +193,8 @@ select{height:26px;background:#111116;border:1px solid var(--line);border-radius
   display:flex;justify-content:space-between;align-items:center}
 .hint{font-size:11px;color:#6f6f7d;line-height:1.55;margin:2px 0 0}
 .file-list{display:flex;flex-direction:column;gap:5px}
+.file-list:empty{display:none}
+.pdf-side.right .file-list{max-height:146px;overflow-y:auto}
 .file-item{display:flex;align-items:flex-start;gap:7px;padding:7px 8px;border-radius:8px;background:#1e1e25;
   border:1px solid transparent;font-size:11.5px}
 .file-item .fi-main{flex:1;min-width:0}
@@ -312,7 +314,7 @@ select{height:26px;background:#111116;border:1px solid var(--line);border-radius
 
 @media (max-width:1080px){
   .editor{grid-template-columns:52px minmax(0,1fr) 240px}
-  .pdf-layout{grid-template-columns:180px minmax(0,1fr) 250px}
+  .pdf-layout{grid-template-columns:minmax(0,1fr) 250px}
 }
 @media (max-width:860px){
   .editor{grid-template-columns:48px minmax(0,1fr)}
@@ -512,16 +514,6 @@ select{height:26px;background:#111116;border:1px solid var(--line);border-radius
 <!-- ============ PDF ============ -->
 <section class="view" id="view-pdf">
   <div class="pdf-layout">
-    <aside class="pdf-side">
-      <div class="side-head">文件 <span id="pdfFileCount" style="color:#5f5f70"></span></div>
-      <div class="file-list" id="pdfFiles"></div>
-      <button class="btn block" id="btnAddPdf">+ 上传 PDF</button>
-      <p class="hint">也可以把 PDF 直接拖到右边任意位置。支持一次选多个文件，页面按列表顺序合并成一份。</p>
-      <div style="flex:1"></div>
-      <div class="side-head" style="margin-bottom:2px">怎么编辑</div>
-      <p class="hint">点缩略图进入页面编辑器。想改原文就切到「改字」工具，点原来的文字直接替换（原位置会被盖住并写上你输入的新字）；想去水印就点「去水印」工具直接点水印，或用顶栏「智能去水印」批量识别。</p>
-    </aside>
-
     <div class="pdf-main">
       <div class="pdf-toolbar">
         <span id="pdfStat">尚未添加文件</span>
@@ -534,7 +526,10 @@ select{height:26px;background:#111116;border:1px solid var(--line);border-radius
     </div>
 
     <aside class="pdf-side right">
-      <div class="side-head">导出设置</div>
+      <div class="side-head">文件 <span id="pdfFileCount" style="color:#5f5f70"></span></div>
+      <div class="file-list" id="pdfFiles"></div>
+      <button class="btn block" id="btnAddPdf">+ 上传 PDF</button>
+      <div class="side-head" style="margin-top:4px">导出设置</div>
       <div class="field">
         <label>编辑页清晰度</label>
         <select id="expDpi">
@@ -3041,13 +3036,7 @@ const PDFTOOL = (function () {
   function renderFiles() {
     listEl.innerHTML = '';
     $('#pdfFileCount').textContent = files.length ? files.length + ' 个' : '';
-    if (!files.length) {
-      const e = document.createElement('div');
-      e.className = 'hint';
-      e.textContent = '还没有文件';
-      listEl.appendChild(e);
-      return;
-    }
+    if (!files.length) return;
     files.forEach(f => {
       const row = document.createElement('div');
       row.className = 'file-item';

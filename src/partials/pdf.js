@@ -1252,13 +1252,7 @@ const PDFTOOL = (function () {
   function renderFiles() {
     listEl.innerHTML = '';
     $('#pdfFileCount').textContent = files.length ? files.length + ' 个' : '';
-    if (!files.length) {
-      const e = document.createElement('div');
-      e.className = 'hint';
-      e.textContent = '还没有文件';
-      listEl.appendChild(e);
-      return;
-    }
+    if (!files.length) return;
     files.forEach(f => {
       const row = document.createElement('div');
       row.className = 'file-item';
