@@ -2,8 +2,8 @@
 <html lang="zh-CN"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>E按手印PDF — 在线 PDF 编辑 · 去水印 · 改字</title>
-<meta name="description" content="E按手印PDF：在浏览器里直接打开 PDF，点原文即可改字、一键去水印、增删页面、签名盖章，同时附带图像编辑工作台。纯本地处理，文件不上传服务器。">
+<title>EasyPDF — 在线 PDF 编辑 · 去水印 · 改字</title>
+<meta name="description" content="EasyPDF：在浏览器里直接打开 PDF，点原文即可改字、一键去水印、增删页面、签名盖章，同时附带图像编辑工作台。纯本地处理，文件不上传服务器。">
 <meta name="theme-color" content="#0e0e11">
 <style>
 :root{
@@ -328,7 +328,7 @@ select{height:26px;background:#111116;border:1px solid var(--line);border-radius
 <header class="topbar">
   <div class="brand">
     <span class="mark"></span>
-    <div><b>E按手印PDF</b><small>PDF 编辑 · 去水印 · 改字</small></div>
+    <div><b>EasyPDF</b><small>PDF 编辑 · 去水印 · 改字</small></div>
   </div>
   <nav class="tabs">
     <button class="tab active" data-view="image">图像编辑</button>
@@ -1459,7 +1459,7 @@ const IMG = (function () {
 
   $('#btnExport').addEventListener('click', () => {
     const m = openModal('导出图片',
-      '<div class="field"><label>文件名</label><input type="text" id="exName" value="E按手印PDF-导出"></div>' +
+      '<div class="field"><label>文件名</label><input type="text" id="exName" value="EasyPDF-导出"></div>' +
       '<div class="field"><label>格式</label>' +
         '<select id="exFmt" style="height:32px;width:100%">' +
           '<option value="image/png">PNG（支持透明）</option>' +
@@ -1478,7 +1478,7 @@ const IMG = (function () {
     m.querySelector('#exOk').addEventListener('click', () => {
       const type = fmt.value;
       const q = +m.querySelector('#exQ').value / 100;
-      const name = (m.querySelector('#exName').value || 'E按手印PDF-导出').replace(/[\\/:*?"<>|]/g, '_');
+      const name = (m.querySelector('#exName').value || 'EasyPDF-导出').replace(/[\\/:*?"<>|]/g, '_');
       const c = compositeCanvas();
       c.toBlob(blob => {
         if (!blob) { toast('导出失败'); return; }

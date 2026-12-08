@@ -1484,7 +1484,7 @@ const PDFTOOL = (function () {
       }
 
       const bytes = await out.save();
-      const name = (($('#pdfName').value || '').trim() || 'E按手印PDF-输出').replace(/[\\/:*?"<>|]/g, '_');
+      const name = (($('#pdfName').value || '').trim() || 'EasyPDF-输出').replace(/[\\/:*?"<>|]/g, '_');
       downloadBlob(new Blob([bytes], { type: 'application/pdf' }), name + '.pdf');
       toast(wmFail
         ? '已导出 ' + pages.length + ' 页；水印含非英文字符，已自动跳过'
