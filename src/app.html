@@ -63,9 +63,6 @@ body.pdf-mode .img-only{display:none}
 .iconbtn{width:30px;height:30px;display:grid;place-items:center;border-radius:7px;background:transparent;border:1px solid transparent;color:#b9b9c6;cursor:pointer;transition:.15s}
 .iconbtn:hover{background:#2b2b34;color:#fff}
 .iconbtn[disabled]{opacity:.35;cursor:not-allowed}
-.iconbtn.labeled{width:auto;padding:0 9px 0 7px;display:inline-flex;align-items:center;gap:6px;
-  font-size:12px;font-weight:600;letter-spacing:.3px;white-space:nowrap}
-.iconbtn.labeled .ico{width:15px;height:15px}
 
 /* ---------- views ---------- */
 .view{display:none;height:calc(100% - 56px);min-height:0}
@@ -326,9 +323,6 @@ select{height:26px;background:#111116;border:1px solid var(--line);border-radius
 @media (max-width:1080px){
   .editor{grid-template-columns:52px minmax(0,1fr) 240px}
   .pdf-layout{grid-template-columns:minmax(0,1fr) 250px}
-  /* 窄屏只留图标，避免工具栏溢出 */
-  .iconbtn.labeled{width:30px;min-width:24px;padding:0;justify-content:center}
-  .iconbtn.labeled span{display:none}
 }
 @media (max-width:860px){
   .editor{grid-template-columns:48px minmax(0,1fr)}

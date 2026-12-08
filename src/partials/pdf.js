@@ -1194,9 +1194,6 @@ const PDFTOOL = (function () {
     });
   });
 
-  $('#peRotL').addEventListener('click', () => rotatePage(E.page, -90));
-  $('#peRotR').addEventListener('click', () => rotatePage(E.page, 90));
-
   /* ---------- 画布缩放（只缩放文件，界面不动） ---------- */
   $('#peZoomIn').addEventListener('click', () => setZoom(E.zoom * 1.15));
   $('#peZoomOut').addEventListener('click', () => setZoom(E.zoom / 1.15));
@@ -1206,14 +1203,6 @@ const PDFTOOL = (function () {
     e.preventDefault();
     setZoom(E.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12));
   }, { passive: false });
-  function rotatePage(p, deg) {
-    if (!p) return;
-    p.rot = ((p.rot + deg) % 360 + 360) % 360;
-    p._t = null;
-    p.annVer++;
-    if (E.page === p) { E.sel = null; layoutEditor(); }
-    if (E.hist && p.hist.length) { /* 旋转不改变标注，不写历史 */ }
-  }
 
   $('#pePrev').addEventListener('click', () => navPage(-1));
   $('#peNext').addEventListener('click', () => navPage(1));
@@ -1372,17 +1361,11 @@ const PDFTOOL = (function () {
       const edit = mk('编辑这一页',
         '<path d="M15.5 4.5 19.5 8.5 10 18H6v-4z"/><path d="M4 21h16"/>',
         () => openEditor(p), 'edit');
-      const rotL = mk('左转 90°',
-        '<path d="M9 14 4 9l5-5"/><path d="M4 9h8.5a6.5 6.5 0 0 1 0 13H9"/>',
-        () => rotatePage(p, -90));
-      const rotR = mk('右转 90°',
-        '<path d="m15 14 5-5-5-5"/><path d="M20 9h-8.5a6.5 6.5 0 0 0 0 13H15"/>',
-        () => rotatePage(p, 90));
       const del = mk('删除本页',
         '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
         () => { pages = pages.filter(x => x.uid !== p.uid); renderGrid(); toast('已删除 1 页'); }, 'del');
 
-      bar.append(num, edit, rotL, rotR, del);
+      bar.append(num, edit, del);
       card.append(box, bar);
 
       card.addEventListener('dragstart', e => {
@@ -1704,19 +1687,11 @@ const PDFTOOL = (function () {
   $('#btnDetectWm').addEventListener('click', openWmDialog);
 
   /* ---------- 顶部工具栏 ---------- */
-  $('#btnRotateAll').addEventListener('click', () => {
-    if (!pages.length) { toast('还没有页面'); return; }
-    pages.forEach(p => { p.rot = (p.rot + 90) % 360; p._t = null; p.annVer++; });
-    renderGrid();
-    if (editorEl.classList.contains('on')) layoutEditor();
-    toast('全部页面已旋转 90°');
-  });
-
   $('#btnClearPages').addEventListener('click', () => {
     if (!pages.length) return;
     const m = openModal('清空所有文件？',
       '<p style="margin:0;font-size:13px;line-height:1.7;color:#c2c2cf">将移除已添加的 ' + files.length +
-      ' 个文件、' + pages.length + ' 个页面以及上面所有标注，页面顺序与旋转设置也会丢失。已导出的 PDF 不受影响。</p>',
+      ' 个文件、' + pages.length + ' 个页面以及上面所有标注，页面顺序也会丢失。已导出的 PDF 不受影响。</p>',
       '<button class="btn ghost" data-close>取消</button><button class="btn danger" id="clrOk">确认清空</button>');
     m.querySelector('#clrOk').addEventListener('click', () => {
       closeEditor();
