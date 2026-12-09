@@ -7,7 +7,7 @@
 <meta property="og:site_name" content="EasyPDF">
 <meta property="og:title" content="EasyPDF">
 <meta property="og:url" content="https://liukewei95.github.io/EasyPDF/">
-<meta name="description" content="EasyPDF：在浏览器里直接打开 PDF，点原文即可改字、一键去水印、增删页面、签名盖章，同时附带图像编辑工作台。纯本地处理，文件不上传服务器。">
+<meta name="description" content="EasyPDF：在浏览器里直接打开 PDF，点原文即可改字、一键去水印、增删页面、签名盖章；图像编辑工作台也能涂抹去水印、修掉照片上的角标与日期戳。纯本地处理，文件不上传服务器。">
 <meta name="theme-color" content="#0e0e11">
 <style>
 :root{
@@ -375,6 +375,9 @@ select{height:26px;background:#111116;border:1px solid var(--line);border-radius
       <button class="tool" data-tool="eraser" data-tip="橡皮擦 E">
         <svg class="ico" viewBox="0 0 24 24"><path d="M7.5 20H20"></path><path d="m4 15 7-7 6 6-4.5 4.5H8z"></path><path d="m11 8 6 6"></path></svg>
       </button>
+      <button class="tool" data-tool="wm" data-tip="去水印 H">
+        <svg class="ico" viewBox="0 0 24 24"><path d="m3.5 20.5 10.8-10.8"></path><path d="m12.6 4.9 6.5 6.5"></path><path d="M18.4 2.6l.8 1.9 1.9.8-1.9.8-.8 1.9-.8-1.9-1.9-.8 1.9-.8z"></path><path d="M6.2 3.2l.55 1.3 1.3.55-1.3.55L6.2 6.9l-.55-1.3-1.3-.55 1.3-.55z"></path></svg>
+      </button>
       <div class="rail-sep"></div>
       <button class="tool" data-tool="rect" data-tip="矩形 R">
         <svg class="ico" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1.6"></rect></svg>
@@ -407,10 +410,26 @@ select{height:26px;background:#111116;border:1px solid var(--line);border-radius
           <input type="color" id="optColor" value="#3d7bff">
           <div class="sep"></div>
         </div>
-        <div class="og show" data-tools="brush,eraser,line,rect,ellipse">
+        <div class="og show" data-tools="brush,eraser,line,rect,ellipse,wm">
           <span class="lab">大小</span>
           <input type="range" id="optSize" min="1" max="200" value="24">
           <span class="val" id="optSizeVal">24</span>
+          <div class="sep"></div>
+        </div>
+        <div class="og" data-tools="wm">
+          <span class="lab">方式</span>
+          <select id="optWmMode" title="去水印的填补方式">
+            <option value="smart">智能修补</option>
+            <option value="smooth">平滑填充</option>
+            <option value="blur">模糊遮盖</option>
+            <option value="fade">淡化水印</option>
+          </select>
+          <div class="sep"></div>
+          <span class="lab">外扩</span>
+          <input type="range" id="optWmPad" min="0" max="8" value="2">
+          <span class="val" id="optWmPadVal">2</span>
+          <div class="sep"></div>
+          <button class="btn ghost" id="btnWmAuto" title="自动找出整层里的浅色水印并淡化">整层自动</button>
           <div class="sep"></div>
         </div>
         <div class="og show" data-tools="brush,eraser">
@@ -805,6 +824,7 @@ const IMG = (function () {
     size: 24, opacity: 1, hardness: 0.7,
     fontSize: 48, fontFamily: '"PingFang SC","Microsoft YaHei","Inter",system-ui,sans-serif',
     fillShapes: false,
+    wmMode: 'smart', wmPad: 2,
     crop: null,
     history: [], hIndex: -1,
     adj: { b: 100, c: 100, s: 100, blur: 0 },
@@ -863,6 +883,8 @@ const IMG = (function () {
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
+
+    if (S.drag && S.drag.type === 'wm') drawWmPreview(ctx);
 
     if (S.crop) {
       const r = normRect(S.crop);
@@ -1200,6 +1222,9 @@ const IMG = (function () {
       S.drag = { type: 'eraser', last: p, layer: L };
       eraseDot(L, p);
       render();
+    } else if (S.tool === 'wm') {
+      S.drag = { type: 'wm', path: [p], layer: L };
+      render();
     } else if (S.tool === 'rect' || S.tool === 'ellipse' || S.tool === 'line') {
       S.strokeCanvas = document.createElement('canvas');
       S.strokeCanvas.width = S.W; S.strokeCanvas.height = S.H;
@@ -1227,6 +1252,10 @@ const IMG = (function () {
     } else if (d.type === 'eraser') {
       eraseLine(d.layer, d.last, p);
       d.last = p;
+      render();
+    } else if (d.type === 'wm') {
+      const last = d.path[d.path.length - 1];
+      if (Math.hypot(p.x - last.x, p.y - last.y) >= 1) d.path.push(p);
       render();
     } else if (d.type === 'shape') {
       drawShape(S.strokeCtx, d.start, p);
@@ -1263,6 +1292,9 @@ const IMG = (function () {
         commit(d.type === 'brush' ? '画笔' : '形状');
       } else if (d.type === 'eraser') {
         commit('橡皮擦');
+      } else if (d.type === 'wm') {
+        S.drag = null;
+        applyWatermark(d.layer, d.path);
       } else if (d.type === 'move') {
         if (d.moved) commit('移动图层');
         else { d.layer.ctx.clearRect(0, 0, d.layer.canvas.width, d.layer.canvas.height); d.layer.ctx.drawImage(d.src, 0, 0); render(); }
@@ -1313,6 +1345,479 @@ const IMG = (function () {
     $('#optColor').value = S.color;
     setTool('brush');
     toast('已取色 ' + S.color.toUpperCase());
+  }
+
+  /* ---------- 去水印 ----------
+     涂抹 → 生成遮罩 → 用周边像素把遮罩区填回来。
+     四种方式共用一套"由外向内"的扩散填充，再按模式微调。
+     ------------------------------------------------------------------ */
+  /*WM_ALGO_START*/
+  function wmLum(r, g, b) { return 0.299 * r + 0.587 * g + 0.114 * b; }
+
+  // 把笔迹栅格化成遮罩（坐标已平移到 bbox 局部）
+  function wmMaskFromPath(mask, w, h, path, size, ox, oy) {
+    const r = Math.max(0.8, size / 2);
+    const dot = (cx, cy) => {
+      const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(w - 1, Math.ceil(cx + r));
+      const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(h - 1, Math.ceil(cy + r));
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const dx = x + 0.5 - cx, dy = y + 0.5 - cy;
+          if (dx * dx + dy * dy <= r * r) mask[y * w + x] = 1;
+        }
+      }
+    };
+    const pts = path.map(p => ({ x: p.x - ox, y: p.y - oy }));
+    if (!pts.length) return;
+    if (pts.length === 1) { dot(pts[0].x, pts[0].y); return; }
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const dist = Math.hypot(b.x - a.x, b.y - a.y);
+      const n = Math.max(1, Math.ceil(dist / Math.max(0.7, r * 0.45)));
+      for (let k = 0; k <= n; k++) {
+        const t = k / n;
+        dot(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+      }
+    }
+  }
+
+  // 遮罩外扩 k 像素，吃掉水印的半透明毛边
+  function wmDilate(mask, w, h, k) {
+    let src = mask;
+    for (let it = 0; it < k; it++) {
+      const out = new Uint8Array(src.length);
+      for (let y = 0; y < h; y++) {
+        const row = y * w;
+        for (let x = 0; x < w; x++) {
+          const i = row + x;
+          if (src[i]) { out[i] = 1; continue; }
+          if ((x > 0 && src[i - 1]) || (x < w - 1 && src[i + 1]) ||
+              (y > 0 && src[i - w]) || (y < h - 1 && src[i + w]) ||
+              (x > 0 && y > 0 && src[i - w - 1]) || (x < w - 1 && y > 0 && src[i - w + 1]) ||
+              (x > 0 && y < h - 1 && src[i + w - 1]) || (x < w - 1 && y < h - 1 && src[i + w + 1])) out[i] = 1;
+        }
+      }
+      src = out;
+    }
+    if (src !== mask) mask.set(src);
+  }
+
+  // 只算透明度：由外向内铺一遍再平滑，图层原有的透明边界会自然延续进遮罩里
+  function wmAlphaFill(fa, w, h, mask, dist, order, depth) {
+    for (let k = 0; k < order.length; k++) {
+      const i = order[k], x = i % w, y = (i - x) / w, di = dist[i];
+      let sa = 0, sw = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= h) continue;
+        const row = yy * w;
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= w) continue;
+          const j = row + xx;
+          if (j === i || dist[j] >= di) continue;
+          const wgt = 1 / (1 + dist[j] * dist[j] * 0.3);
+          sa += fa[j] * wgt; sw += wgt;
+        }
+      }
+      if (sw > 0) fa[i] = sa / sw;
+    }
+    const iters = clamp(Math.round(depth * 5), 20, 220);
+    for (let it = 0; it < iters; it++) {
+      const rev = it & 1;
+      for (let kk = 0; kk < order.length; kk++) {
+        const i = order[rev ? order.length - 1 - kk : kk], x = i % w, y = (i - x) / w;
+        let sa = 0, n = 0;
+        if (x > 0) { sa += fa[i - 1]; n++; }
+        if (x < w - 1) { sa += fa[i + 1]; n++; }
+        if (y > 0) { sa += fa[i - w]; n++; }
+        if (y < h - 1) { sa += fa[i + w]; n++; }
+        if (n) fa[i] += (sa / n - fa[i]) * 1.7;
+      }
+    }
+  }
+
+  // 逆着"到已知像素的距离"逐层往里填，再用超松弛迭代把接缝磨平
+  function wmInpaint(data, w, h, maskIn, mode, opts) {
+    const N = w * h;
+    opts = opts || {};
+    // 拷一份遮罩再动：智能模式会裁掉深色像素，不能改到调用方的数组
+    const mask = maskIn.slice();
+    const fr = new Float32Array(N), fg = new Float32Array(N), fb = new Float32Array(N), fa = new Float32Array(N);
+    for (let i = 0, p = 0; i < N; i++, p += 4) {
+      fr[i] = data[p]; fg[i] = data[p + 1]; fb[i] = data[p + 2]; fa[i] = data[p + 3];
+    }
+
+    /* 判断这片是「纸面」还是「照片」：
+       纸面 = 大片接近最大亮度的白，而且颜色中性；照片 = 渐变连着走、颜色有彩度。
+       透明像素读出来是 (0,0,0,0)，绝对不能拿来估底色，否则整片会被当成黑色。 */
+    const lums = [];
+    for (let i = 0; i < N; i += 2) {
+      if (mask[i] || fa[i] < 250) continue;
+      lums.push(wmLum(fr[i], fg[i], fb[i]));
+    }
+    lums.sort((a, b) => a - b);
+    const bgL = lums.length ? lums[Math.floor(lums.length * 0.95)] : 240;
+    const brightCut = bgL - 20;
+    let brightN = 0, opaqueN = 0, satSum = 0;
+    for (let i = 0; i < N; i += 2) {
+      if (mask[i] || fa[i] < 250) continue;
+      opaqueN++;
+      if (wmLum(fr[i], fg[i], fb[i]) < brightCut) continue;
+      brightN++;
+      satSum += Math.max(fr[i], fg[i], fb[i]) - Math.min(fr[i], fg[i], fb[i]);
+    }
+    const brightShare = opaqueN ? brightN / opaqueN : 0;
+    const satAvg = brightN ? satSum / brightN : 0;
+    const docMode = opaqueN > 0 && brightShare >= 0.45 && satAvg <= 18;
+
+    /* 智能修补：纸面上明显比纸底深的像素（正文、线条）当内容放过，
+       只修水印那一档浅灰。这一步是"涂到字上也不会把字吃掉"的关键。 */
+    let trimmed = 0;
+    if (mode === 'smart' && docMode) {
+      const keep = bgL * 0.62;
+      for (let i = 0; i < N; i++) {
+        if (!mask[i] || fa[i] < 250) continue;
+        if (wmLum(fr[i], fg[i], fb[i]) >= keep) continue;
+        mask[i] = 0; trimmed++;
+      }
+    }
+
+    let known = 0, masked = 0;
+    for (let i = 0; i < N; i++) mask[i] ? masked++ : known++;
+    if (!known) return null;
+    if (!masked) return { pixels: 0, depth: 0, trimmed: trimmed, empty: true };
+
+    const dist = new Int32Array(N).fill(-1);
+    let frontier = [];
+    for (let i = 0; i < N; i++) if (!mask[i]) { dist[i] = 0; frontier.push(i); }
+    const order = [];
+    let depth = 0;
+    while (frontier.length) {
+      depth++;
+      const next = [];
+      for (let k = 0; k < frontier.length; k++) {
+        const i = frontier[k], x = i % w, y = (i - x) / w;
+        for (let dy = -1; dy <= 1; dy++) {
+          const yy = y + dy;
+          if (yy < 0 || yy >= h) continue;
+          const row = yy * w;
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = x + dx;
+            if (xx < 0 || xx >= w) continue;
+            const j = row + xx;
+            if (!mask[j] || dist[j] !== -1) continue;
+            dist[j] = depth; order.push(j); next.push(j);
+          }
+        }
+      }
+      frontier = next;
+    }
+    if (!order.length) return { pixels: 0, depth: 0, trimmed: trimmed, empty: true };
+
+    // src[i] = 1 表示该像素可用作「上色」来源；透明像素一律排除
+    const src = new Uint8Array(N);
+    let srcN = 0;
+    for (let i = 0; i < N; i++) {
+      if (mask[i] || fa[i] < 250) continue;
+      if (docMode && wmLum(fr[i], fg[i], fb[i]) < brightCut) continue;
+      src[i] = 1; srcN++;
+    }
+    // 兜底底色：周围一个可用像素都没有时（比如整片都透明）用它铺
+    let fR = 0, fG = 0, fB = 0, fN = 0;
+    for (let i = 0; i < N; i += 2) if (src[i]) { fR += fr[i]; fG += fg[i]; fB += fb[i]; fN++; }
+    const fallR = fN ? fR / fN : 255, fallG = fN ? fG / fN : 255, fallB = fN ? fB / fN : 255;
+
+    // 透明度单独扩散一遍：补齐的部分要跟着图层原本的透明边界走
+    // （淡化只是提亮颜色，不该动透明度）
+    if (mode !== 'fade') wmAlphaFill(fa, w, h, mask, dist, order, depth);
+
+    if (mode === 'fade') {
+      wmFadeMasked(fr, fg, fb, fa, w, h, mask, dist, order, opts.strength || 0.85, bgL);
+    } else {
+      for (let k = 0; k < order.length; k++) {
+        const i = order[k], x = i % w, y = (i - x) / w, di = dist[i];
+        let sr = 0, sg = 0, sb = 0, sw = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const yy = y + dy;
+          if (yy < 0 || yy >= h) continue;
+          const row = yy * w;
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = x + dx;
+            if (xx < 0 || xx >= w) continue;
+            const j = row + xx;
+            if (j === i || !src[j]) continue;
+            const dj = dist[j];
+            if (dj < 0 || dj >= di) continue;
+            const wgt = 1 / (1 + dj * dj * 0.3);
+            sr += fr[j] * wgt; sg += fg[j] * wgt; sb += fb[j] * wgt; sw += wgt;
+          }
+        }
+        if (sw > 0) { fr[i] = sr / sw; fg[i] = sg / sw; fb[i] = sb / sw; }
+        else { fr[i] = fallR; fg[i] = fallG; fb[i] = fallB; }
+        src[i] = 1;
+      }
+
+      // 拉普拉斯平滑：让填出来的区域是一个连续曲面，而不是一坨色块
+      const itersWant = clamp(Math.round(depth * (mode === 'smooth' || mode === 'blur' ? 8 : 5)), 40, mode === 'smart' ? 420 : 700);
+      // 迭代次数要跟像素量平衡，大图上别把主线程卡死
+      const iters = Math.max(16, Math.min(itersWant, Math.floor(5e7 / Math.max(1, order.length))));
+      const omega = 1.72;
+      for (let it = 0; it < iters; it++) {
+        const rev = it & 1;
+        for (let kk = 0; kk < order.length; kk++) {
+          const i = order[rev ? order.length - 1 - kk : kk], x = i % w, y = (i - x) / w;
+          let sr = 0, sg = 0, sb = 0, n = 0;
+          if (x > 0) { const j = i - 1; if (src[j]) { sr += fr[j]; sg += fg[j]; sb += fb[j]; n++; } }
+          if (x < w - 1) { const j = i + 1; if (src[j]) { sr += fr[j]; sg += fg[j]; sb += fb[j]; n++; } }
+          if (y > 0) { const j = i - w; if (src[j]) { sr += fr[j]; sg += fg[j]; sb += fb[j]; n++; } }
+          if (y < h - 1) { const j = i + w; if (src[j]) { sr += fr[j]; sg += fg[j]; sb += fb[j]; n++; } }
+          if (!n) continue;
+          fr[i] += (sr / n - fr[i]) * omega;
+          fg[i] += (sg / n - fg[i]) * omega;
+          fb[i] += (sb / n - fb[i]) * omega;
+        }
+      }
+
+      if (mode === 'blur') {
+        // 模糊遮盖：在填好的面上再抹几遍，做出失焦感
+        const passes = clamp(Math.round((opts.radius || 24) / 5), 3, 14);
+        for (let it = 0; it < passes; it++) {
+          for (let k = 0; k < order.length; k++) {
+            const i = order[k], x = i % w, y = (i - x) / w;
+            let sr = fr[i], sg = fg[i], sb = fb[i], n = 1;
+            if (x > 0) { const j = i - 1; sr += fr[j]; sg += fg[j]; sb += fb[j]; n++; }
+            if (x < w - 1) { const j = i + 1; sr += fr[j]; sg += fg[j]; sb += fb[j]; n++; }
+            if (y > 0) { const j = i - w; sr += fr[j]; sg += fg[j]; sb += fb[j]; n++; }
+            if (y < h - 1) { const j = i + w; sr += fr[j]; sg += fg[j]; sb += fb[j]; n++; }
+            fr[i] = sr / n; fg[i] = sg / n; fb[i] = sb / n;
+          }
+        }
+      }
+
+      if (mode === 'smart') {
+        // 顺着周边纸面的颗粒补一点噪声，避免补出来像一块塑料
+        let acc = 0, cnt = 0;
+        for (let i = 0; i < N; i += 3) {
+          if (mask[i] || !src[i]) continue;
+          const x = i % w, y = (i - x) / w;
+          if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) continue;
+          if (mask[i + 1] || mask[i + w] || !src[i + 1] || !src[i + w]) continue;
+          const l0 = wmLum(fr[i], fg[i], fb[i]);
+          acc += Math.abs(l0 - wmLum(fr[i + 1], fg[i + 1], fb[i + 1])) +
+                 Math.abs(l0 - wmLum(fr[i + w], fg[i + w], fb[i + w]));
+          cnt += 2;
+          if (cnt > 6000) break;
+        }
+        const sigma = cnt ? clamp(acc / cnt, 0, docMode ? 4 : 9) : 0;
+        if (sigma > 0.4) {
+          for (let k = 0; k < order.length; k++) {
+            const i = order[k];
+            const d = (Math.random() - 0.5) * sigma * 0.8;
+            fr[i] = clamp(fr[i] + d, 0, 255);
+            fg[i] = clamp(fg[i] + d, 0, 255);
+            fb[i] = clamp(fb[i] + d, 0, 255);
+          }
+        }
+      }
+    }
+
+    // 回写。填出来的值与边界邻居本来就是连续的，直接替换即可；
+    // 留一点原像素反而会把水印毛边留在原地。
+    let aSum = 0;
+    for (let k = 0; k < order.length; k++) {
+      const i = order[k], p = i * 4;
+      data[p] = fr[i];
+      data[p + 1] = fg[i];
+      data[p + 2] = fb[i];
+      data[p + 3] = fa[i];
+      aSum += fa[i];
+    }
+    return { pixels: order.length, depth: depth, trimmed: trimmed, alpha: aSum / order.length };
+  }
+
+  // 淡化：浅灰色水印往纸底色提亮，比纸底深得多的真文字原样保留
+  function wmFadeMasked(fr, fg, fb, fa, w, h, mask, dist, order, strength, bgL) {
+    const N = w * h;
+    if (!bgL) {
+      const l = [];
+      for (let i = 0; i < N; i += 2) if (!mask[i]) l.push(wmLum(fr[i], fg[i], fb[i]));
+      l.sort((a, b) => a - b);
+      bgL = l.length ? l[Math.floor(l.length * 0.85)] : 240;
+    }
+    // 底色取"接近纸面亮度"那批像素的平均色，避免被水印本身拉低
+    let sr = 0, sg = 0, sb = 0, n = 0;
+    for (let i = 0; i < N; i += 2) {
+      if (mask[i]) continue;
+      if (wmLum(fr[i], fg[i], fb[i]) < bgL - 6) continue;
+      sr += fr[i]; sg += fg[i]; sb += fb[i]; n++;
+    }
+    const bgR = n ? sr / n : 255, bgG = n ? sg / n : 255, bgB = n ? sb / n : 255;
+    const keep = bgL * 0.62;                          // 比这更深的当正文，不动
+    const span = Math.max(1, (bgL - keep) * 0.45);    // 一旦进了水印那一档，就直接推到纸色
+    for (let k = 0; k < order.length; k++) {
+      const i = order[k];
+      if (fa[i] < 250) continue;
+      const l = wmLum(fr[i], fg[i], fb[i]);
+      if (l < keep) continue;
+      const t = strength * clamp((l - keep) / span, 0, 1);
+      fr[i] += (bgR - fr[i]) * t;
+      fg[i] += (bgG - fg[i]) * t;
+      fb[i] += (bgB - fb[i]) * t;
+    }
+  }
+
+  // 整层自动：按整幅图的亮度分布估底色，只提亮"比底色浅"的那一档像素
+  function wmAutoFade(data, w, h, strength) {
+    const N = w * h;
+    const hist = new Uint32Array(256);
+    let cnt = 0;
+    for (let i = 0, p = 0; i < N; i++, p += 4) {
+      if (data[p + 3] < 250) continue;
+      hist[wmLum(data[p], data[p + 1], data[p + 2]) | 0]++;
+      cnt++;
+    }
+    if (!cnt) return 0;
+    let acc = 0, bgL = 240;
+    for (let l = 255; l >= 0; l--) {
+      acc += hist[l];
+      if (acc >= cnt * 0.15) { bgL = l; break; }   // 最亮的 15% 视作底色
+    }
+    let sr = 0, sg = 0, sb = 0, n = 0;
+    for (let i = 0, p = 0; i < N; i++, p += 4) {
+      if (data[p + 3] < 250) continue;
+      if (wmLum(data[p], data[p + 1], data[p + 2]) < bgL - 2) continue;
+      sr += data[p]; sg += data[p + 1]; sb += data[p + 2]; n++;
+    }
+    const bgR = n ? sr / n : 255, bgG = n ? sg / n : 255, bgB = n ? sb / n : 255;
+    const keep = bgL * 0.62;
+    const span = Math.max(1, (bgL - keep) * 0.45);
+    let hit = 0;
+    for (let i = 0, p = 0; i < N; i++, p += 4) {
+      if (data[p + 3] < 250) continue;
+      const l = wmLum(data[p], data[p + 1], data[p + 2]);
+      if (l < keep) continue;
+      const t = strength * clamp((l - keep) / span, 0, 1);
+      data[p] += (bgR - data[p]) * t;
+      data[p + 1] += (bgG - data[p + 1]) * t;
+      data[p + 2] += (bgB - data[p + 2]) * t;
+      hit++;
+    }
+    return hit;
+  }
+  /*WM_ALGO_END*/
+
+  // 一次涂抹：算 bbox → 栅格化遮罩 → 修补 → 写回
+  function applyWatermark(L, path) {
+    if (!L || !path || !path.length) return;
+    if (!L.visible) { toast('当前图层已隐藏'); return; }
+    const half = S.size / 2 + 1;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of path) {
+      if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x;
+      if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y;
+    }
+    const pad = 6 + S.wmPad;
+    x0 = Math.floor(clamp(x0 - half - pad, 0, S.W));
+    y0 = Math.floor(clamp(y0 - half - pad, 0, S.H));
+    x1 = Math.ceil(clamp(x1 + half + pad, 0, S.W));
+    y1 = Math.ceil(clamp(y1 + half + pad, 0, S.H));
+    const bw = x1 - x0, bh = y1 - y0;
+    if (bw < 2 || bh < 2) return;
+    if (bw * bh > 12e6) { toast('这次涂抹范围太大，分几次涂吧'); return; }
+
+    const t0 = performance.now();
+    const img = L.ctx.getImageData(x0, y0, bw, bh);
+    const data = img.data;
+    let opaque = 0;
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 4) { opaque++; if (opaque > 40) break; }
+    if (!opaque) { toast('这个图层是空的，水印多半在别的图层上'); return; }
+
+    const mask = new Uint8Array(bw * bh);
+    wmMaskFromPath(mask, bw, bh, path, S.size, x0, y0);
+    if (S.wmPad > 0) wmDilate(mask, bw, bh, S.wmPad);
+    const res = wmInpaint(data, bw, bh, mask, S.wmMode, { radius: S.size, strength: 0.85 });
+    if (!res) { toast('这里没东西可填，换个位置试试'); return; }
+    if (res.empty) {
+      toast(res.trimmed
+        ? '这一片几乎都是深色正文，没有可修的水印；整片都要抹掉请切「平滑填充」'
+        : '这里没东西可填，换个位置试试');
+      return;
+    }
+    L.ctx.putImageData(img, x0, y0);
+    L.ver++;
+    render();
+    commit('去水印');
+    const ms = Math.round(performance.now() - t0);
+    toast(res.alpha < 40
+      ? '这一小片已经清成透明了；如果水印还在，说明它在下面的图层，选中那层再涂一次'
+      : '已修掉一处水印 · ' + res.pixels.toLocaleString() + ' 像素 · ' + ms + 'ms' +
+        (res.trimmed ? ' · 放过 ' + res.trimmed.toLocaleString() + ' 个深色像素' : '') + ' · Ctrl+Z 可撤销');
+  }
+
+  // 整层自动淡化
+  function wmAutoLayer() {
+    const L = activeLayer();
+    if (!L) { toast('请先选择一个图层'); return; }
+    if (!L.visible) { toast('当前图层已隐藏'); return; }
+    const m = openModal('整层淡化浅色水印',
+      '<p class="hint" style="line-height:1.9;margin:0 0 12px">会扫描「' + L.name + '」整层，把比纸底浅、又不够深的像素（典型水印那档灰度）往底色提亮，比纸底深得多的真文字和图形不动。</p>' +
+      '<p class="hint" style="line-height:1.9;margin:0 0 12px;color:#ffb454">适合白底文档、合同扫描件、截图。彩色照片请勿使用——浅色天空、皮肤、墙面会被一起漂白。判错了按 Ctrl+Z 撤销。</p>' +
+      '<div class="row" style="display:flex;align-items:center;gap:10px"><label style="width:44px">强度</label>' +
+      '<input type="range" id="autoStr" min="40" max="100" value="88" style="flex:1"><span class="val" id="autoStrV">88%</span></div>',
+      '<button class="btn ghost" data-close>取消</button><button class="btn primary" id="autoGo">开始淡化</button>', false);
+    m.querySelector('#autoStr').addEventListener('input', e => {
+      m.querySelector('#autoStrV').textContent = e.target.value + '%';
+    });
+    m.querySelector('#autoGo').addEventListener('click', () => {
+      const strength = +m.querySelector('#autoStr').value / 100;
+      closeModal();
+      const img = L.ctx.getImageData(0, 0, L.canvas.width, L.canvas.height);
+      const t0 = performance.now();
+      const hit = wmAutoFade(img.data, img.width, img.height, strength);
+      if (!hit) { toast('没找到像水印的浅色像素'); return; }
+      L.ctx.putImageData(img, 0, 0);
+      L.ver++;
+      render();
+      commit('整层淡化水印');
+      toast('已淡化 ' + hit.toLocaleString() + ' 个像素 · ' + Math.round(performance.now() - t0) + 'ms · Ctrl+Z 可撤销');
+    });
+  }
+
+  // 涂抹中的橡皮筋预览
+  function drawWmPreview(ctx) {
+    const path = S.drag.path;
+    if (!path.length) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (path.length === 1) {
+      ctx.beginPath();
+      ctx.arc(path[0].x, path[0].y, S.size / 2, 0, TAU);
+      ctx.fillStyle = 'rgba(255,92,120,.40)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.55)';
+      ctx.lineWidth = 1 / S.zoom;
+      ctx.stroke();
+    } else {
+      const trace = () => {
+        ctx.beginPath();
+        ctx.moveTo(path[0].x, path[0].y);
+        for (let i = 1; i < path.length; i++) ctx.lineTo(path[i].x, path[i].y);
+      };
+      trace();
+      ctx.strokeStyle = 'rgba(255,92,120,.40)';
+      ctx.lineWidth = S.size;
+      ctx.stroke();
+      trace();
+      ctx.strokeStyle = 'rgba(255,255,255,.50)';
+      ctx.lineWidth = S.size + 1.6 / S.zoom;
+      ctx.setLineDash([7 / S.zoom, 7 / S.zoom]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
   }
 
   /* ---------- 裁剪 ---------- */
@@ -1497,7 +2002,8 @@ const IMG = (function () {
     eraser: '按住拖动擦除当前图层', rect: '拖出矩形', ellipse: '拖出椭圆',
     line: '拖出直线', text: '点击画布输入文字，Enter 确认，Shift+Enter 换行',
     fill: '点击封闭区域填充颜色', picker: '点击画布取色',
-    crop: '在画布上拖出裁剪框，再点「应用裁剪」'
+    crop: '在画布上拖出裁剪框，再点「应用裁剪」',
+    wm: '涂过水印，松手自动填补；范围拿不准就调大「外扩」'
   };
   function setTool(t) {
     S.tool = t;
@@ -1509,7 +2015,7 @@ const IMG = (function () {
     });
     const hints = { move: 'grab', brush: 'crosshair', eraser: 'crosshair', rect: 'crosshair',
       ellipse: 'crosshair', line: 'crosshair', text: 'text', fill: 'crosshair',
-      picker: 'crosshair', crop: 'crosshair' };
+      picker: 'crosshair', crop: 'crosshair', wm: 'crosshair' };
     view.style.cursor = hints[t] || 'default';
     $('#toolHint').textContent = toolHints[t] || '';
     updateCropBtns();
@@ -1533,6 +2039,11 @@ const IMG = (function () {
     S.fontSize = +e.target.value; $('#optFontVal').textContent = S.fontSize;
   });
   $('#optFill').addEventListener('change', e => { S.fillShapes = e.target.checked; });
+  $('#optWmMode').addEventListener('change', e => { S.wmMode = e.target.value; });
+  $('#optWmPad').addEventListener('input', e => {
+    S.wmPad = +e.target.value; $('#optWmPadVal').textContent = S.wmPad;
+  });
+  $('#btnWmAuto').addEventListener('click', wmAutoLayer);
   $('#btnCropApply').addEventListener('click', applyCrop);
   $('#btnCropCancel').addEventListener('click', () => { S.crop = null; updateCropBtns(); render(); });
 
@@ -1714,18 +2225,21 @@ const IMG = (function () {
         '<span><span class="kbd">G</span></span><span><b>油漆桶</b> — 填充相近颜色区域</span>' +
         '<span><span class="kbd">I</span></span><span><b>吸管</b> — 取色后自动切回画笔</span>' +
         '<span><span class="kbd">C</span></span><span><b>裁剪</b> — 拖框后点「应用裁剪」</span>' +
+        '<span><span class="kbd">H</span></span><span><b>去水印</b> — 涂过水印松手即填补，四种方式可选</span>' +
         '<span><span class="kbd">Ctrl</span>+<span class="kbd">Z</span></span><span><b>撤销</b>（最多 16 步）</span>' +
         '<span><span class="kbd">Ctrl</span>+<span class="kbd">Shift</span>+<span class="kbd">Z</span> / <span class="kbd">Ctrl</span>+<span class="kbd">Y</span></span><span><b>重做</b></span>' +
         '<span><span class="kbd">Ctrl</span>+<span class="kbd">S</span></span><span><b>导出</b>图片</span>' +
         '<span><span class="kbd">Ctrl</span>+<span class="kbd">滚轮</span></span><span><b>缩放画布</b></span>' +
         '<span><span class="kbd">[</span> <span class="kbd">]</span></span><span><b>笔刷变小 / 变大</b></span>' +
       '</div>' +
-      '<p class="hint" style="margin-top:14px">图层支持不透明度与 8 种混合模式；调整面板的亮度/对比度/饱和度/模糊会实时预览，点「应用到图层」才会真正写入像素。「变换」里的旋转和翻转作用于整幅画布，去色和反相只作用于当前图层。直接把图片拖进画布或用 Ctrl+V 粘贴，会作为新图层置入。</p>',
+      '<p class="hint" style="margin-top:14px">图层支持不透明度与 8 种混合模式；调整面板的亮度/对比度/饱和度/模糊会实时预览，点「应用到图层」才会真正写入像素。「变换」里的旋转和翻转作用于整幅画布，去色和反相只作用于当前图层。直接把图片拖进画布或用 Ctrl+V 粘贴，会作为新图层置入。</p>' +
+      '<p class="hint" style="margin-top:10px"><b>去水印</b>松手时一次性计算，涂歪了按 Ctrl+Z 重来。四种方式：<b>智能修补</b>适合大多数痕迹；<b>平滑填充</b>适合纯色或渐变底；<b>模糊遮盖</b>给照片类背景；<b>淡化水印</b>专门对付压在文字上的浅灰水印——只提亮浅色像素，黑字不动。</p>' +
+      '<p class="hint" style="margin-top:10px">它只作用于<b>当前选中的图层</b>。如果涂完水印还在，说明水印在别的图层上，去右边点一下那一层再涂；如果这一层本来就是透明的，涂过的地方会清成透明，露出下面一层。</p>',
       '<button class="btn primary" data-close>知道了</button>', true);
   }
 
   /* ---------- 键盘 ---------- */
-  const keyMap = { v: 'move', b: 'brush', e: 'eraser', r: 'rect', o: 'ellipse', l: 'line', t: 'text', g: 'fill', i: 'picker', c: 'crop' };
+  const keyMap = { v: 'move', b: 'brush', e: 'eraser', r: 'rect', o: 'ellipse', l: 'line', t: 'text', g: 'fill', i: 'picker', c: 'crop', h: 'wm' };
   document.addEventListener('keydown', e => {
     const t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
