@@ -10,6 +10,7 @@ const PDFTOOL = (function () {
   let files = [];
   let pages = [];
   let uid = 0;
+  let noteUid = 0;
   let dragUid = null;
   let pendingPt = null;
 
@@ -23,7 +24,10 @@ const PDFTOOL = (function () {
 
   const E = {
     page: null, tool: 'select', color: '#e5484d', width: 3, fontSize: 18,
-    sel: null, drag: null, hover: null, k: 1, dpr: 1, zoom: 1, base: null, baseScale: 0, sb2: null, tmpCover: null, tmpCovers: null, lockHover: 0
+    sel: null, drag: null, hover: null, k: 1, dpr: 1, zoom: 1, base: null, baseScale: 0, sb2: null, tmpCover: null, tmpCovers: null, lockHover: 0,
+    // 审阅批注
+    activeNote: null, draft: null, marquee: null, reviewOpen: false, reviewFilter: 'all',
+    editingId: null, replyingId: null
   };
 
   /* ---------- 引擎 ---------- */
@@ -75,7 +79,7 @@ const PDFTOOL = (function () {
         files.push({ id, name: f.name, pdf, bytes, numPages: pdf.numPages, size: bytes.length });
         for (let i = 0; i < pdf.numPages; i++) {
           pages.push({ uid: ++uid, src: id, pageIdx: i, rot: 0, w: 0, h: 0,
-            base: null, baseScale: 0, ann: [], hist: [], hi: -1, annVer: 0, _t: null });
+            base: null, baseScale: 0, ann: [], notes: [], hist: [], hi: -1, annVer: 0, _t: null });
         }
         await buildThumbs(id);
         added++;
@@ -106,7 +110,7 @@ const PDFTOOL = (function () {
         p.base = await renderBase(page, ks);
         p.baseScale = ks;
         p._t = null;
-        if (!p.hist.length) { p.hist = [JSON.stringify(p.ann)]; p.hi = 0; }
+        if (!p.hist.length) { p.hist = [snapOf(p)]; p.hi = 0; }
       } catch (e) { console.error(e); }
       done++;
       if (targets.length > 3) $('#pdfStat').textContent = '正在渲染缩略图 ' + done + ' / ' + targets.length + '…';
@@ -148,6 +152,7 @@ const PDFTOOL = (function () {
     for (const a of p.ann) drawAnn(ctx, a);
     if (showSel && p === E.page && E.tmpCover) drawAnn(ctx, E.tmpCover);
     if (showSel && p === E.page && E.tmpCovers) E.tmpCovers.forEach(c => drawAnn(ctx, c));
+    paintNoteMarks(ctx, p, showSel);
     if (showSel && E.hover && p === E.page) {
       const b = itemAabb(E.hover, 2);
       ctx.save();
@@ -160,7 +165,101 @@ const PDFTOOL = (function () {
       ctx.restore();
     }
     if (showSel && E.sel) drawSel(ctx, E.sel);
+    paintNotePins(ctx, p, k, showSel);
     ctx.restore();
+  }
+
+  /* ---------- 审阅批注：绘制 ---------- */
+  function noteNums() {
+    const m = new Map();
+    let c = 0;
+    for (const pg of pages) for (const n of (pg.notes || [])) m.set(n, ++c);
+    return m;
+  }
+  function notePageOf(note) {
+    for (const pg of pages) if (pg.notes && pg.notes.indexOf(note) >= 0) return pg;
+    return null;
+  }
+  function noteNumOf(note) {
+    let c = 0;
+    for (const pg of pages) for (const n of (pg.notes || [])) { c++; if (n === note) return c; }
+    return 0;
+  }
+  function traceQuad(ctx, q) {
+    ctx.beginPath();
+    ctx.moveTo(q[0][0], q[0][1]);
+    for (let i = 1; i < q.length; i++) ctx.lineTo(q[i][0], q[i][1]);
+    ctx.closePath();
+  }
+  function drawNoteQuads(ctx, n, active) {
+    const qs = n.quads || [];
+    if (!qs.length) return;
+    ctx.save();
+    for (const q of qs) {
+      traceQuad(ctx, q);
+      if (n.resolved) {
+        ctx.fillStyle = 'rgba(140,148,160,.20)';
+        ctx.fill();
+        if (active) { ctx.strokeStyle = '#4f8cff'; ctx.lineWidth = 1.4; ctx.stroke(); }
+      } else {
+        ctx.fillStyle = active ? 'rgba(255,193,7,.5)' : 'rgba(255,193,7,.34)';
+        ctx.fill();
+        ctx.strokeStyle = active ? '#4f8cff' : 'rgba(214,146,10,.55)';
+        ctx.lineWidth = active ? 1.6 : 0.7;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+  function drawNotePin(ctx, x, y, label, resolved, active, ghost) {
+    const r = 11;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.42)';
+    ctx.shadowBlur = 4; ctx.shadowOffsetY = 1.4;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = ghost ? 'rgba(232,144,26,.92)' : (resolved ? '#2f9e6b' : '#e8901a');
+    ctx.fill();
+    ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    ctx.lineWidth = 1.6; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+    if (active) {
+      ctx.beginPath(); ctx.arc(x, y, r + 4, 0, Math.PI * 2);
+      ctx.strokeStyle = '#4f8cff'; ctx.lineWidth = 2; ctx.stroke();
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const s = String(label);
+    ctx.font = (s.length >= 3 ? 9 : s.length === 2 ? 11 : 12.5) + 'px ' + FONT_STACK;
+    ctx.fillText(s, x, y + 0.5);
+    ctx.restore();
+  }
+  // 高亮层：普通绘制（缩略图 / 导出）也画，选中态只在编辑器
+  function paintNoteMarks(ctx, p, showSel) {
+    const active = showSel && p === E.page ? E.activeNote : null;
+    for (const n of (p.notes || [])) drawNoteQuads(ctx, n, n === active);
+    if (!showSel || p !== E.page) return;
+    if (E.draft) drawNoteQuads(ctx, { quads: E.draft.quads, resolved: false }, true);
+    if (E.marquee) {
+      const r = norm({ x1: E.marquee.x1, y1: E.marquee.y1, x2: E.marquee.x2, y2: E.marquee.y2 });
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,193,7,.16)';
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = '#e8901a';
+      ctx.strokeRect(r.x, r.y, r.w, r.h);
+      ctx.restore();
+    }
+  }
+  function paintNotePins(ctx, p, k, showSel) {
+    if (k < 0.4) return;   // 缩略图太小，不画图钉
+    const nums = noteNums();
+    const active = showSel && p === E.page ? E.activeNote : null;
+    for (const n of (p.notes || [])) {
+      drawNotePin(ctx, n.x, n.y, nums.get(n) || 0, n.resolved, n === active);
+    }
+    if (showSel && p === E.page && E.draft) {
+      drawNotePin(ctx, E.draft.x, E.draft.y, '+', false, true, true);
+    }
   }
 
   function drawAnn(ctx, a) {
@@ -621,6 +720,7 @@ const PDFTOOL = (function () {
   /* ---------- 编辑器：布局与绘制 ---------- */
   async function openEditor(p) {
     if (!p) return;
+    dropComposerDom();
     E.page = p;
     E.sel = null;
     E.drag = null;
@@ -629,8 +729,16 @@ const PDFTOOL = (function () {
     E.baseScale = 0;
     E.sb2 = null;
     E.tmpCover = null;
+    E.tmpCovers = null;
     E.zoom = 1;
-    if (!p.hist.length) { p.hist = [JSON.stringify(p.ann)]; p.hi = 0; }
+    E.activeNote = null;
+    E.draft = null;
+    E.marquee = null;
+    E.reviewOpen = false;
+    E.editingId = null;
+    E.replyingId = null;
+    editorEl.classList.remove('review-on');
+    if (!p.hist.length) { p.hist = [snapOf(p)]; p.hi = 0; }
     if (!p.w) {
       const f = files.find(x => x.id === p.src);
       try {
@@ -644,6 +752,7 @@ const PDFTOOL = (function () {
     setPeTool('select', true);
     if (!p.tc) setTimeout(() => { if (E.page === p) getTextItems(p).then(() => { if (E.page === p) paintEditor(); }); }, 60);
     updatePeInfo();
+    renderReviewPanel();
     await nextFrame();
     await nextFrame();
     layoutEditor();
@@ -726,34 +835,44 @@ const PDFTOOL = (function () {
   }
 
   /* ---------- 编辑器：历史 ---------- */
+  function snapOf(p) { return JSON.stringify({ a: p.ann, n: p.notes || [] }); }
+  function loadSnap(p, s) {
+    const o = JSON.parse(s);
+    if (Array.isArray(o)) { p.ann = o; p.notes = []; }
+    else { p.ann = (o && o.a) || []; p.notes = (o && o.n) || []; }
+  }
   function commit(p, label) {
     p.hist = p.hist.slice(0, p.hi + 1);
-    p.hist.push(JSON.stringify(p.ann));
+    p.hist.push(snapOf(p));
     if (p.hist.length > 40) p.hist.shift();
     p.hi = p.hist.length - 1;
     p.annVer++;
     p._t = null;
     updatePeBtns();
   }
+  function afterHistStep(p) {
+    E.sel = null;
+    if (E.activeNote && !notePageOf(E.activeNote)) E.activeNote = null;
+    E.editingId = null;
+    E.replyingId = null;
+    p.annVer++;
+    p._t = null;
+    renderReviewPanel();
+    paintEditor();
+  }
   function undoPe() {
     const p = E.page;
     if (!p || p.hi <= 0) return;
     p.hi--;
-    p.ann = JSON.parse(p.hist[p.hi]);
-    E.sel = null;
-    p.annVer++;
-    p._t = null;
-    paintEditor();
+    loadSnap(p, p.hist[p.hi]);
+    afterHistStep(p);
   }
   function redoPe() {
     const p = E.page;
     if (!p || p.hi >= p.hist.length - 1) return;
     p.hi++;
-    p.ann = JSON.parse(p.hist[p.hi]);
-    E.sel = null;
-    p.annVer++;
-    p._t = null;
-    paintEditor();
+    loadSnap(p, p.hist[p.hi]);
+    afterHistStep(p);
   }
 
   /* ---------- 编辑器：指针 ---------- */
@@ -770,6 +889,7 @@ const PDFTOOL = (function () {
     if (hit) return;
     if (E.tool === 'retouch' || E.tool === 'wm') return;   // 这两个工具单击已处理
     if (E.tool === 'draw' || E.tool === 'high') return;
+    if (E.tool === 'review') return;                        // 审阅工具双击不打字
     E.sel = null;
     retouchAt(pt, true);                                    // 双击原文 → 改字（点空不打扰）
   });
@@ -782,9 +902,26 @@ const PDFTOOL = (function () {
     const t = E.tool;
 
     if (t === 'select') {
+      const note = noteAt(pt);
+      if (note) { E.sel = null; focusNote(note); return; }
       const hit = hitTest(pt);
+      const hadNote = E.activeNote;
       E.sel = hit || null;
+      if (!hit) E.activeNote = null;
       if (hit) E.drag = { mode: 'move', ann: hit, orig: JSON.parse(JSON.stringify(hit)), start: pt, moved: false };
+      if (!hit && hadNote) renderReviewPanel();
+      paintEditor();
+      return;
+    }
+    if (t === 'review') {
+      e.preventDefault();
+      if (E.draft) { closeComposer(); return; }
+      const note = noteAt(pt);
+      if (note) { focusNote(note); return; }
+      E.activeNote = null;
+      E.sel = null;
+      E.marquee = { x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y };
+      E.drag = { mode: 'review', start: pt };
       paintEditor();
       return;
     }
@@ -820,10 +957,15 @@ const PDFTOOL = (function () {
     if (!E.drag) {
       if (E.tool === 'retouch' || E.tool === 'wm') updateHover(toPage(e));
       else if (E.tool === 'select') hoverText(toPage(e));
+      else if (E.tool === 'review') canvas.style.cursor = noteAt(toPage(e)) ? 'pointer' : 'crosshair';
       return;
     }
     const pt = toPage(e);
     const d = E.drag, a = d.ann;
+    if (d.mode === 'review') {
+      if (E.marquee) { E.marquee.x2 = pt.x; E.marquee.y2 = pt.y; paintEditor(); }
+      return;
+    }
     if (d.mode === 'new') {
       if (a.type === 'path') {
         const last = a.pts[a.pts.length - 1];
@@ -844,6 +986,13 @@ const PDFTOOL = (function () {
     if (!E.drag) return;
     const d = E.drag, p = E.page;
     E.drag = null;
+    if (d.mode === 'review') {
+      const m = E.marquee;
+      E.marquee = null;
+      if (m && p) finishReviewSelection(p, d.start, m);
+      paintEditor();
+      return;
+    }
     if (d.mode === 'new') {
       if (d.ann.type !== 'path') {
         const r = norm(d.ann);
@@ -1104,11 +1253,589 @@ const PDFTOOL = (function () {
     imgInput.click();
   }
 
+  /* ---------- 审阅批注：交互 / 面板 / 导出 ---------- */
+  function p2(n) { return String(n).padStart(2, '0'); }
+  function fmtFullTime(ts) {
+    const d = new Date(ts);
+    return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+  }
+  function fmtTime(ts) {
+    const d = new Date(ts), now = new Date();
+    const hm = p2(d.getHours()) + ':' + p2(d.getMinutes());
+    if (d.toDateString() === now.toDateString()) return hm;
+    const md = (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + hm;
+    return d.getFullYear() === now.getFullYear() ? md : d.getFullYear() + '年' + md;
+  }
+  function getAuthor() { try { return localStorage.getItem('easypdf.reviewAuthor') || '审阅人'; } catch (e) { return '审阅人'; } }
+  function setAuthor(a) { try { localStorage.setItem('easypdf.reviewAuthor', a); } catch (e) {} }
+
+  function noteAt(pt) {
+    const p = E.page;
+    if (!p || !p.notes) return null;
+    for (let i = p.notes.length - 1; i >= 0; i--) {
+      const n = p.notes[i];
+      const dx = pt.x - n.x, dy = pt.y - n.y;
+      if (dx * dx + dy * dy <= 14 * 14) return n;
+    }
+    return null;
+  }
+  function collectNotes() {
+    const out = [];
+    let num = 0;
+    pages.forEach((p, i) => { (p.notes || []).forEach(n => out.push({ p, pageIndex: i, num: ++num, note: n })); });
+    return out;
+  }
+  function quadsBbox(quads) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const q of quads) for (const pt of q) {
+      if (pt[0] < x0) x0 = pt[0]; if (pt[0] > x1) x1 = pt[0];
+      if (pt[1] < y0) y0 = pt[1]; if (pt[1] > y1) y1 = pt[1];
+    }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  function overlaps(a, b) {
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  }
+
+  // 拖选文字 / 框选区域 / 单击打点 → 生成草稿并弹出批注输入框
+  async function finishReviewSelection(p, start, m) {
+    const r0 = norm({ x1: m.x1, y1: m.y1, x2: m.x2, y2: m.y2 });
+    const cx0 = clamp(r0.x, 0, p.w), cy0 = clamp(r0.y, 0, p.h);
+    const cx1 = clamp(r0.x + r0.w, 0, p.w), cy1 = clamp(r0.y + r0.h, 0, p.h);
+    const r = { x: cx0, y: cy0, w: Math.max(0, cx1 - cx0), h: Math.max(0, cy1 - cy0) };
+    const screenSize = Math.max(r.w, r.h) * E.k;
+    let draft;
+    if (screenSize < 5) {
+      // 单击 → 位置批注（图钉直接落在点击处）
+      draft = { kind: 'point', quads: [], quote: '', x: clamp(start.x, 14, p.w - 14), y: clamp(start.y, 14, p.h - 14) };
+    } else {
+      const items = await getTextItems(p);
+      if (E.page !== p || E.tool !== 'review') return;
+      const sel = items.filter(it => !it.__done && overlaps(r, itemAabb(it)));
+      if (sel.length) {
+        sel.sort((a, b) => (a.py - b.py) || (a.px - b.px));
+        const quads = sel.map(it => [[0, it.oy], [it.w, it.oy], [it.w, it.oy + it.h], [0, it.oy + it.h]].map(([lx, ly]) => {
+          const q = localToPage(it, lx, ly);
+          return [q.x, q.y];
+        }));
+        let quote = '';
+        let prev = null;
+        for (const it of sel) {
+          const s = String(it.s).trim();
+          if (!s) continue;
+          if (!quote) quote = s;
+          else {
+            const sameLine = prev && Math.abs(it.py - prev.py) < Math.max(it.size, prev.size) * 0.5;
+            if (!sameLine) quote += '\n' + s;
+            else {
+              const gap = it.px - (prev.px + prev.w);
+              const latin = !/[\u2e80-\u9fff\uff00-\uffef]$/.test(quote) && !/^[\u2e80-\u9fff\uff00-\uffef]/.test(s);
+              quote += (latin && gap > Math.min(it.size, prev.size) * 0.18 ? ' ' : '') + s;
+            }
+          }
+          prev = it;
+        }
+        quote = quote.replace(/[ \t]+/g, ' ').trim();
+        const bb = quadsBbox(quads);
+        const fa = itemAabb(sel[0]);
+        let px = bb.x + bb.w + 16, py = fa.y + fa.h / 2;
+        if (px > p.w - 14) px = bb.x - 16;
+        px = clamp(px, 14, p.w - 14); py = clamp(py, 14, p.h - 14);
+        draft = { kind: 'text', quads, quote: clip(quote, 400), x: px, y: py };
+      } else {
+        const q = [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]];
+        let px = r.x + r.w + 16, py = r.y + Math.min(14, r.h / 2);
+        if (px > p.w - 14) px = r.x - 16;
+        px = clamp(px, 14, p.w - 14); py = clamp(py, 14, p.h - 14);
+        draft = { kind: 'area', quads: [q], quote: '', x: px, y: py };
+      }
+    }
+    E.draft = draft;
+    openComposer(p, draft);
+    paintEditor();
+  }
+
+  function dropComposerDom() { const el = wrap.querySelector('.pe-composer'); if (el) el.remove(); }
+  function closeComposer() {
+    dropComposerDom();
+    if (E.draft) { E.draft = null; paintEditor(); }
+  }
+
+  function openComposer(p, draft) {
+    dropComposerDom();
+    const css = pageToCss(draft.x, draft.y);
+    const d = document.createElement('div');
+    d.className = 'pe-composer';
+    d.innerHTML =
+      '<div class="pc-title"><span class="pc-dot"></span>添加批注' + (draft.kind === 'point' ? ' · 标记位置' : '') + '</div>' +
+      (draft.quote ? '<div class="pc-quote">“' + esc(clip(draft.quote, 140)) + '”</div>' : '') +
+      '<input type="text" class="pc-author" placeholder="审阅人" maxlength="24" value="' + esc(getAuthor()) + '">' +
+      '<textarea class="pc-text" placeholder="写下审阅意见…（Ctrl + Enter 提交，Esc 取消）"></textarea>' +
+      '<div class="pc-foot"><span class="pc-tip">批注会随导出印在 PDF 上</span>' +
+      '<span class="pc-btns"><button class="btn ghost pc-cancel">取消</button><button class="btn primary pc-ok">添加批注</button></span></div>';
+    wrap.appendChild(d);
+    const cw = 286, ch = d.offsetHeight || 190;
+    const right = css.x + 16;
+    const left = css.x - 16 - cw;
+    d.style.left = (right + cw <= wrap.clientWidth - 6 || left < 4 ? clamp(right, 8, Math.max(8, wrap.clientWidth - cw - 8)) : left) + 'px';
+    d.style.top = clamp(css.y - 18, 8, Math.max(8, wrap.clientHeight - ch - 8)) + 'px';
+
+    const ta = d.querySelector('.pc-text');
+    const au = d.querySelector('.pc-author');
+    setTimeout(() => { try { ta.focus({ preventScroll: true }); } catch (e) { ta.focus(); } }, 0);
+    const submit = () => {
+      const text = ta.value.trim();
+      if (!text) { toast('批注内容不能为空'); ta.focus(); return; }
+      const author = (au.value || '').trim() || '审阅人';
+      setAuthor(author);
+      const note = {
+        id: 'n' + (++noteUid), kind: draft.kind, x: draft.x, y: draft.y,
+        quads: draft.quads, quote: draft.quote || '', text: text,
+        author: author, time: Date.now(), resolved: false, replies: []
+      };
+      p.notes = p.notes || [];
+      p.notes.push(note);
+      d.remove();
+      E.draft = null;
+      E.activeNote = note;
+      E.reviewFilter = 'all';
+      commit(p, '添加批注');
+      setReviewOpen(true);
+      renderReviewPanel();
+      paintEditor();
+      toast('已添加批注 #' + noteNumOf(note) + '（' + author + '）');
+    };
+    d.querySelector('.pc-cancel').addEventListener('click', e => { e.stopPropagation(); closeComposer(); });
+    d.querySelector('.pc-ok').addEventListener('click', e => { e.stopPropagation(); submit(); });
+    d.addEventListener('pointerdown', e => e.stopPropagation());
+    d.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.key === 'Escape') { e.preventDefault(); closeComposer(); }
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); }
+    });
+  }
+
+  function setReviewOpen(on) {
+    const v = !!on;
+    if (E.reviewOpen === v) return;
+    E.reviewOpen = v;
+    editorEl.classList.toggle('review-on', v);
+    if (v) renderReviewPanel();
+    if (E.page && editorEl.classList.contains('on')) layoutEditor();
+  }
+
+  function focusNote(note) {
+    const pg = notePageOf(note);
+    if (!pg) return;
+    // 当前筛选把这条批注藏起来了就切回「全部」，保证点图钉一定能看到卡片
+    if ((E.reviewFilter === 'open' && note.resolved) || (E.reviewFilter === 'done' && !note.resolved)) E.reviewFilter = 'all';
+    if (E.page !== pg) {
+      openEditor(pg).then(() => {
+        if (E.page !== pg || !notePageOf(note)) return;
+        E.activeNote = note;
+        setReviewOpen(true);
+        renderReviewPanel();
+        paintEditor();
+      });
+    } else {
+      E.activeNote = note;
+      setReviewOpen(true);
+      renderReviewPanel();
+      paintEditor();
+    }
+  }
+
+  function renderReviewPanel() {
+    const list = $('#prvList');
+    if (!list) return;
+    const all = collectNotes();
+    const openN = all.filter(x => !x.note.resolved).length;
+    const doneN = all.length - openN;
+    const cnt = $('#prvCount'), tcnt = $('#peReviewCount');
+    if (cnt) { cnt.textContent = all.length; cnt.classList.toggle('zero', !all.length); }
+    if (tcnt) tcnt.textContent = all.length;
+    $$('.prv-chip').forEach(b => {
+      const f = b.dataset.filter;
+      const n = f === 'all' ? all.length : f === 'open' ? openN : doneN;
+      const i = b.querySelector('i'); if (i) i.textContent = n;
+      b.classList.toggle('active', f === E.reviewFilter);
+    });
+    if (!all.length) {
+      list.innerHTML = '<div class="prv-empty"><b>还没有批注</b>选「审阅」工具后：<br>① 在页面上<b class="inl">拖选文字</b>，写下修改意见<br>② 或直接<b class="inl">点一下</b>要批注的位置<br>③ 批注随 PDF 导出，并自动附汇总页</div>';
+      return;
+    }
+    const shown = all.filter(x => E.reviewFilter === 'all' ? true : E.reviewFilter === 'open' ? !x.note.resolved : x.note.resolved);
+    if (!shown.length) {
+      list.innerHTML = '<div class="prv-empty"><b>' + (E.reviewFilter === 'open' ? '没有未解决的批注' : '还没有已解决的批注') + '</b>切换上方筛选查看其他批注。</div>';
+      return;
+    }
+    let html = '', lastPage = null;
+    for (const it of shown) {
+      const n = it.note;
+      if (it.p !== lastPage) {
+        lastPage = it.p;
+        const cur = E.page === it.p;
+        html += '<div class="prv-group"><span>第 ' + (it.pageIndex + 1) + ' 页</span>' +
+          (cur ? '' : '<button data-goto="' + it.pageIndex + '">前往</button>') + '</div>';
+      }
+      const active = E.activeNote === n;
+      const kindTag = n.kind === 'point' ? ' · 位置标记' : n.kind === 'area' ? ' · 区域' : '';
+      html += '<div class="prv-card' + (n.resolved ? ' resolved' : '') + (active ? ' active' : '') + '" data-nid="' + esc(n.id) + '">' +
+        '<div class="prv-top"><span class="prv-num">' + it.num + '</span>' +
+        '<span class="prv-meta">' + esc(n.author) + ' · ' + fmtTime(n.time) + kindTag + '</span>' +
+        (n.resolved ? '<span class="prv-state">已解决</span>' : '') + '</div>' +
+        (n.quote ? '<div class="prv-quote">“' + esc(clip(n.quote, 140)) + '”</div>' : '') +
+        (E.editingId === n.id
+          ? '<div class="prv-edit"><textarea class="prv-edit-ta">' + esc(n.text) + '</textarea><div class="prv-edit-btns"><button class="btn ghost" data-act="edit-cancel">取消</button><button class="btn primary" data-act="edit-save">保存</button></div></div>'
+          : '<div class="prv-text">' + esc(n.text) + '</div>') +
+        ((n.replies && n.replies.length)
+          ? '<div class="prv-replies">' + n.replies.map(r => '<div class="prv-reply"><span class="who"><b>' + esc(r.author) + '</b> · ' + fmtTime(r.time) + '</span>' + esc(r.text) + '</div>').join('') + '</div>'
+          : '') +
+        (E.replyingId === n.id
+          ? '<div class="prv-edit"><textarea class="prv-edit-ta" placeholder="写下回复…（以 ' + esc(getAuthor()) + ' 身份）"></textarea><div class="prv-edit-btns"><button class="btn ghost" data-act="reply-cancel">取消</button><button class="btn primary" data-act="reply-save">回复</button></div></div>'
+          : '') +
+        '<div class="prv-actions">' +
+          '<button class="prv-act" data-act="reply">' + (E.replyingId === n.id ? '收起' : '回复') + '</button>' +
+          '<button class="prv-act' + (n.resolved ? '' : ' ok') + '" data-act="resolve">' + (n.resolved ? '重新打开' : '解决') + '</button>' +
+          '<button class="prv-act" data-act="edit">' + (E.editingId === n.id ? '收起' : '编辑') + '</button>' +
+          '<button class="prv-act danger" data-act="del" style="margin-left:auto">删除</button>' +
+        '</div></div>';
+    }
+    list.innerHTML = html;
+    const ta = list.querySelector('.prv-edit-ta');
+    if (ta) setTimeout(() => { try { ta.focus({ preventScroll: true }); } catch (e) { ta.focus(); } ta.selectionStart = ta.selectionEnd = ta.value.length; }, 0);
+    const ac = list.querySelector('.prv-card.active');
+    if (ac) requestAnimationFrame(() => { try { ac.scrollIntoView({ block: 'nearest' }); } catch (e) {} });
+  }
+
+  $('#prvList').addEventListener('click', e => {
+    const goto = e.target.closest('[data-goto]');
+    if (goto) {
+      const pg = pages[+goto.dataset.goto];
+      if (pg) openEditor(pg).then(() => { setReviewOpen(true); renderReviewPanel(); });
+      return;
+    }
+    const card = e.target.closest('.prv-card');
+    if (!card) return;
+    const id = card.dataset.nid;
+    const rec = collectNotes().find(x => x.note.id === id);
+    if (!rec) return;
+    const n = rec.note, p = rec.p;
+    const btn = e.target.closest('[data-act]');
+    if (btn) {
+      const a = btn.dataset.act;
+      if (a === 'reply') { E.replyingId = E.replyingId === id ? null : id; E.editingId = null; renderReviewPanel(); return; }
+      if (a === 'edit') { E.editingId = E.editingId === id ? null : id; E.replyingId = null; renderReviewPanel(); return; }
+      if (a === 'edit-cancel') { E.editingId = null; renderReviewPanel(); return; }
+      if (a === 'reply-cancel') { E.replyingId = null; renderReviewPanel(); return; }
+      if (a === 'edit-save') {
+        const t = card.querySelector('.prv-edit-ta');
+        const txt = (t.value || '').trim();
+        if (!txt) { toast('批注内容不能为空'); t.focus(); return; }
+        n.text = txt;
+        E.editingId = null;
+        commit(p, '编辑批注');
+        renderReviewPanel(); paintEditor();
+        toast('批注已更新');
+        return;
+      }
+      if (a === 'reply-save') {
+        const t = card.querySelector('.prv-edit-ta');
+        const txt = (t.value || '').trim();
+        if (!txt) { toast('回复内容不能为空'); t.focus(); return; }
+        n.replies = n.replies || [];
+        n.replies.push({ author: getAuthor(), text: txt, time: Date.now() });
+        E.replyingId = null;
+        commit(p, '回复批注');
+        renderReviewPanel();
+        toast('已回复');
+        return;
+      }
+      if (a === 'resolve') {
+        n.resolved = !n.resolved;
+        E.replyingId = null; E.editingId = null;
+        commit(p, '批注状态');
+        renderReviewPanel(); paintEditor();
+        toast(n.resolved ? '批注 #' + rec.num + ' 已标记为已解决' : '批注 #' + rec.num + ' 已重新打开');
+        return;
+      }
+      if (a === 'del') {
+        const i = p.notes.indexOf(n);
+        if (i >= 0) p.notes.splice(i, 1);
+        if (E.activeNote === n) E.activeNote = null;
+        if (E.editingId === id) E.editingId = null;
+        if (E.replyingId === id) E.replyingId = null;
+        commit(p, '删除批注');
+        renderReviewPanel(); paintEditor();
+        toast('已删除批注，Ctrl+Z 可撤销');
+        return;
+      }
+      return;
+    }
+    focusNote(n);
+  });
+  $('#prvList').addEventListener('keydown', e => {
+    const ta = e.target.closest && e.target.closest('.prv-edit-ta');
+    if (!ta) return;
+    if (e.key === 'Escape') {
+      e.preventDefault(); e.stopPropagation();
+      E.editingId = null; E.replyingId = null;
+      renderReviewPanel();
+      return;
+    }
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      const card = ta.closest('.prv-card');
+      const isReply = E.replyingId === card.dataset.nid;
+      const b = card.querySelector('[data-act="' + (isReply ? 'reply-save' : 'edit-save') + '"]');
+      if (b) b.click();
+    }
+  });
+  $$('.prv-chip').forEach(b => b.addEventListener('click', () => { E.reviewFilter = b.dataset.filter; renderReviewPanel(); }));
+  $('#prvClose').addEventListener('click', () => setReviewOpen(false));
+  $('#prvAdd').addEventListener('click', () => { setPeTool('review'); toast('在页面上拖选文字，或点一下要批注的位置'); });
+  $('#prvExport').addEventListener('click', exportNotesMd);
+  $('#peReviewToggle').addEventListener('click', () => setReviewOpen(!E.reviewOpen));
+
+  function exportNotesMd() {
+    const all = collectNotes();
+    if (!all.length) { toast('还没有批注可导出'); return; }
+    const docName = (($('#pdfName').value || '').trim() || 'EasyPDF-输出');
+    const openN = all.filter(x => !x.note.resolved).length;
+    const lines = [];
+    lines.push('# 审阅批注清单 · ' + docName);
+    lines.push('');
+    lines.push('> 导出时间：' + fmtFullTime(Date.now()) + ' · 共 ' + all.length + ' 条（未解决 ' + openN + ' / 已解决 ' + (all.length - openN) + '）');
+    let lastP = null;
+    for (const it of all) {
+      const n = it.note;
+      if (lastP !== it.p) {
+        lines.push('');
+        lines.push('## 第 ' + (it.pageIndex + 1) + ' 页');
+        lastP = it.p;
+      }
+      lines.push('');
+      lines.push('### #' + it.num + ' · ' + (n.resolved ? '已解决' : '未解决') + (n.kind === 'point' ? ' · 位置标记' : n.kind === 'area' ? ' · 区域批注' : ''));
+      lines.push('- 审阅人：' + n.author + ' · ' + fmtFullTime(n.time));
+      if (n.quote) lines.push('- 选中原文：' + n.quote.replace(/\n/g, ' / '));
+      lines.push('');
+      lines.push(n.text);
+      for (const r of (n.replies || [])) {
+        lines.push('');
+        lines.push('- 回复 · ' + r.author + '（' + fmtFullTime(r.time) + '）：' + r.text);
+      }
+    }
+    const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/markdown;charset=utf-8' });
+    downloadBlob(blob, docName.replace(/[\\/:*?"<>|]/g, '_') + '-审阅批注.md');
+    toast('已导出批注清单（Markdown）');
+  }
+
+  /* ---------- 审阅：批量导出时的「批注汇总页」 ---------- */
+  const NOTES_PAGE_W = 595.28, NOTES_PAGE_H = 841.89;
+  const CLOSE_PUNCT = '，。、；：？！》）】」』”’…·%,.;:?!)]}';
+  const OPEN_PUNCT = '（《【「『“‘([{';
+  function wrapCanvasLines(ctx, text, maxW) {
+    const out = [];
+    const paras = String(text == null ? '' : text).split(/\n/);
+    for (const para of paras) {
+      if (!para) { out.push(''); continue; }
+      const tokens = para.match(/[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]|[^\s\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]+|\s+/g) || [para];
+      let line = '';
+      const pushLong = tk => {
+        let cur = '';
+        for (const ch of tk) {
+          if (cur && ctx.measureText(cur + ch).width > maxW) { out.push(cur); cur = ch; }
+          else cur += ch;
+        }
+        line = cur;
+      };
+      for (const tk of tokens) {
+        if (/^\s+$/.test(tk)) { if (line && !/\s$/.test(line)) line += ' '; continue; }
+        if (!line) {
+          if (ctx.measureText(tk).width > maxW) pushLong(tk);
+          else line = tk;
+          continue;
+        }
+        // 避头尾：句读不放行首（允许轻微悬挂），开括号不留在行尾
+        if (CLOSE_PUNCT.indexOf(tk[0]) >= 0 && ctx.measureText(line + tk).width <= maxW + 14) { line += tk; continue; }
+        if (line.length > 1 && OPEN_PUNCT.indexOf(line[line.length - 1]) >= 0) {
+          const op = line[line.length - 1];
+          out.push(line.slice(0, -1).replace(/\s+$/, ''));
+          line = op + tk;
+          continue;
+        }
+        const test = line + tk;
+        if (ctx.measureText(test).width <= maxW) { line = test; continue; }
+        out.push(line.replace(/\s+$/, ''));
+        if (ctx.measureText(tk).width > maxW) pushLong(tk);
+        else line = tk;
+      }
+      out.push(line.replace(/\s+$/, ''));
+    }
+    return out;
+  }
+  function layoutNoteBlock(ctx, rec, W) {
+    const n = rec.note;
+    let h = 22;
+    let qLines = [];
+    if (n.quote) {
+      ctx.font = 'italic 10px ' + FONT_STACK;
+      qLines = wrapCanvasLines(ctx, '“' + clip(n.quote, 180) + '”', W - 20).slice(0, 3);
+      h += qLines.length * 15 + 7;
+    }
+    ctx.font = '11.5px ' + FONT_STACK;
+    const body = wrapCanvasLines(ctx, n.text, W);
+    h += body.length * 18 + 7;
+    const reps = (n.replies || []).map(r => {
+      ctx.font = '10.5px ' + FONT_STACK;
+      return { r: r, lines: wrapCanvasLines(ctx, r.text, W - 18) };
+    });
+    for (const rp of reps) h += 15 + rp.lines.length * 15.5 + 5;
+    h += 14;
+    return { h: h, qLines: qLines, body: body, reps: reps };
+  }
+  function drawNoteBlock(ctx, rec, L, x, y, W) {
+    const n = rec.note;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x + 10, y + 10, 9.5, 0, Math.PI * 2);
+    ctx.fillStyle = n.resolved ? '#2f9e6b' : '#e8901a';
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 10px ' + FONT_STACK;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(rec.num), x + 10, y + 10.6);
+    ctx.restore();
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    ctx.font = '600 10px ' + FONT_STACK;
+    ctx.fillStyle = '#555568';
+    const pLabel = '第 ' + (rec.pageIndex + 1) + ' 页';
+    ctx.fillText(pLabel, x + 26, y + 10.5);
+    const pw = ctx.measureText(pLabel).width;
+    ctx.fillStyle = n.resolved ? '#2f9e6b' : '#c27a08';
+    ctx.fillText(n.resolved ? '· 已解决' : '· 未解决', x + 30 + pw, y + 10.5);
+    ctx.textAlign = 'right';
+    ctx.font = '9.5px ' + FONT_STACK;
+    ctx.fillStyle = '#7b7b8c';
+    ctx.fillText(n.author + ' · ' + fmtFullTime(n.time), x + W, y + 10.5);
+    ctx.textAlign = 'left';
+    let cy = y + 24;
+    if (L.qLines.length) {
+      ctx.font = 'italic 10px ' + FONT_STACK;
+      ctx.fillStyle = '#6b6b7d';
+      ctx.fillRect(x + 2, cy + 2, 2.2, L.qLines.length * 15 - 2);
+      ctx.textBaseline = 'top';
+      for (const ln of L.qLines) { ctx.fillText(ln, x + 11, cy); cy += 15; }
+      cy += 6;
+    }
+    ctx.font = '11.5px ' + FONT_STACK;
+    ctx.fillStyle = '#1d1d26';
+    ctx.textBaseline = 'top';
+    for (const ln of L.body) { ctx.fillText(ln, x, cy); cy += 18; }
+    cy += 6;
+    for (const rp of L.reps) {
+      ctx.font = '9.5px ' + FONT_STACK;
+      ctx.fillStyle = '#85859a';
+      ctx.fillText('↳ ' + rp.r.author + ' 回复 · ' + fmtFullTime(rp.r.time), x + 10, cy);
+      cy += 15;
+      ctx.font = '10.5px ' + FONT_STACK;
+      ctx.fillStyle = '#33333f';
+      for (const ln of rp.lines) { ctx.fillText(ln, x + 10, cy); cy += 15.5; }
+      cy += 4;
+    }
+    ctx.save();
+    ctx.strokeStyle = '#e4e4ea';
+    ctx.lineWidth = 0.7;
+    ctx.setLineDash([2.5, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x, y + L.h - 4);
+    ctx.lineTo(x + W, y + L.h - 4);
+    ctx.stroke();
+    ctx.restore();
+  }
+  async function appendReviewAppendix(out, allNotes, k) {
+    const W = NOTES_PAGE_W, H = NOTES_PAGE_H;
+    const ML = 50, MR = 50, MT = 56, MB = 54;
+    const CW = W - ML - MR;
+    const s = clamp(k, 1.6, 3);
+    const tmp = document.createElement('canvas').getContext('2d');
+    const open = allNotes.filter(x => !x.note.resolved).length;
+    const done = allNotes.length - open;
+    const total = allNotes.length;
+    const topOf = pn => (pn === 0 ? MT + 74 : MT + 34);
+    const plan = [];
+    let cur = null, y = 0;
+    const startPage = () => {
+      cur = { no: plan.length + 1, items: [] };
+      plan.push(cur);
+      y = topOf(cur.no - 1);
+    };
+    startPage();
+    for (const rec of allNotes) {
+      const L = layoutNoteBlock(tmp, rec, CW);
+      if (y + L.h > H - MB && y > topOf(cur.no - 1) + 1) startPage();
+      cur.items.push({ rec: rec, L: L, y: y });
+      y += L.h;
+    }
+    const docName = (($('#pdfName').value || '').trim() || 'EasyPDF-文档');
+    for (const pgPlan of plan) {
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(W * s);
+      cv.height = Math.round(H * s);
+      const ctx = cv.getContext('2d');
+      ctx.scale(s, s);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, W, H);
+      // 页眉
+      ctx.fillStyle = '#e8901a';
+      ctx.fillRect(ML, MT - 22, 4, 16);
+      ctx.fillStyle = '#8a8a9a';
+      ctx.font = '600 9.5px ' + FONT_STACK;
+      ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      ctx.fillText('EASYPDF · 审阅批注', ML + 10, MT - 14);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#a0a0b0';
+      ctx.fillText('第 ' + pgPlan.no + ' / ' + plan.length + ' 页', W - MR, MT - 14);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      if (pgPlan.no === 1) {
+        ctx.fillStyle = '#17171f';
+        ctx.font = '700 21px ' + FONT_STACK;
+        ctx.fillText('审阅批注汇总', ML, MT + 16);
+        ctx.font = '10px ' + FONT_STACK;
+        ctx.fillStyle = '#77778a';
+        ctx.fillText('共 ' + total + ' 条批注 · 未解决 ' + open + ' 条 · 已解决 ' + done + ' 条 · 导出时间 ' + fmtFullTime(Date.now()), ML, MT + 38);
+        ctx.fillText('文档：' + clip(docName, 70), ML, MT + 54);
+      } else {
+        ctx.fillStyle = '#17171f';
+        ctx.font = '700 14px ' + FONT_STACK;
+        ctx.fillText('审阅批注汇总（续）', ML, MT + 10);
+      }
+      // 页脚
+      ctx.font = '8.5px ' + FONT_STACK;
+      ctx.fillStyle = '#9a9aaa';
+      ctx.fillText('由 EasyPDF 在本地生成 · 文件未上传服务器', ML, H - 26);
+      // 分隔线
+      const yLine = topOf(pgPlan.no - 1) - 8;
+      ctx.strokeStyle = '#e3e3ea';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath(); ctx.moveTo(ML, yLine); ctx.lineTo(W - MR, yLine); ctx.stroke();
+      for (const it of pgPlan.items) drawNoteBlock(ctx, it.rec, it.L, ML, it.y, CW);
+      const blob = await new Promise(res => cv.toBlob(res, 'image/png'));
+      if (!blob) throw new Error('批注汇总页渲染失败');
+      const img = await out.embedPng(new Uint8Array(await blob.arrayBuffer()));
+      const pg = out.addPage([W, H]);
+      pg.drawImage(img, { x: 0, y: 0, width: W, height: H });
+    }
+    return plan.length;
+  }
+
   /* ---------- 编辑器：工具栏 ---------- */
   $$('.pe-tool').forEach(b => b.addEventListener('click', () => setPeTool(b.dataset.pe)));
 
   const PE_HINTS = {
-    select: '双击页面上的原文即可直接改字；也可以拖动已添加的元素',
+    select: '双击页面上的原文即可直接改字；也可以拖动已添加的元素；点编号图钉查看批注',
+    review: '拖选文字写批注（黄色高亮并编号），或直接点一下要批注的位置；点已有编号查看 / 编辑',
     text: '点页面任意位置输入文字，Enter 确认，Shift+Enter 换行',
     retouch: '点任意一行原文即可改字：原文先被盖掉，输入新字后回车生效；留空等于删除',
     wm: '把鼠标移到水印上会高亮，点一下就抹掉（本页同类一起抹）；整份文件的水印用顶栏「智能去水印」',
@@ -1126,6 +1853,8 @@ const PDFTOOL = (function () {
   }
   function setPeTool(t, silent) {
     E.tool = t;
+    if (E.draft) { dropComposerDom(); E.draft = null; }
+    if (E.marquee) E.marquee = null;
     $$('.pe-tool').forEach(b => b.classList.toggle('active', b.dataset.pe === t));
     hintBase = PE_HINTS[t] || '';
     $('#peHint').textContent = hintBase;
@@ -1135,8 +1864,9 @@ const PDFTOOL = (function () {
     if (t === 'select') { E.tmpCover = null; E.tmpCovers = null; }
     $('#peFontLab').style.opacity = t === 'text' ? '1' : '.45';
     if (t !== 'select' && t !== 'erase') E.sel = null;
-    if (t === 'retouch' || t === 'wm') prefetchText();
+    if (t === 'retouch' || t === 'wm' || t === 'review') prefetchText();
     else E.hover = null;
+    if (t === 'review') { setReviewOpen(true); renderReviewPanel(); }
     if (!silent) paintEditor();
   }
 
@@ -1180,15 +1910,19 @@ const PDFTOOL = (function () {
     }
   });
   $('#peClearPage').addEventListener('click', () => {
-    if (!E.page || !E.page.ann.length) { toast('本页还没有标注'); return; }
-    const m = openModal('清除本页标注？',
+    if (!E.page || (!E.page.ann.length && !(E.page.notes && E.page.notes.length))) { toast('本页还没有标注或批注'); return; }
+    const m = openModal('清除本页标注与批注？',
       '<p style="margin:0;font-size:13px;line-height:1.7;color:#c2c2cf">将删除第 ' +
-      (pages.findIndex(x => x.uid === E.page.uid) + 1) + ' 页上全部手写、文字、图形与图片，页面本身不受影响。</p>',
+      (pages.findIndex(x => x.uid === E.page.uid) + 1) + ' 页上全部手写、文字、图形、图片与审阅批注，页面本身不受影响。</p>',
       '<button class="btn ghost" data-close>取消</button><button class="btn danger" id="clrPe">清除</button>');
     m.querySelector('#clrPe').addEventListener('click', () => {
       E.page.ann = [];
+      E.page.notes = [];
       E.sel = null;
+      E.activeNote = null;
+      E.editingId = null; E.replyingId = null;
       commit(E.page, '清除标注');
+      renderReviewPanel();
       paintEditor();
       closeModal();
     });
@@ -1217,12 +1951,20 @@ const PDFTOOL = (function () {
   $('#peBack').addEventListener('click', closeEditor);
   function closeEditor() {
     editorEl.classList.remove('on');
+    editorEl.classList.remove('review-on');
     E.page = null;
     E.sel = null;
     E.hover = null;
     E.base = null;
     E.sb2 = null;
+    E.activeNote = null;
+    E.draft = null;
+    E.marquee = null;
+    E.reviewOpen = false;
+    E.editingId = null;
+    E.replyingId = null;
     document.querySelectorAll('.pe-text').forEach(n => n.remove());
+    dropComposerDom();
     renderGrid();
   }
 
@@ -1241,8 +1983,12 @@ const PDFTOOL = (function () {
       if (E.sel) { e.preventDefault(); $('#peDelSel').click(); }
       return;
     }
-    if (e.key === 'Escape') { closeEditor(); return; }
-    const map = { v: 'select', t: 'text', e: 'retouch', q: 'wm', b: 'draw', h: 'high', r: 'rect', o: 'ellipse', l: 'line', a: 'arrow', w: 'white', i: 'image', x: 'erase' };
+    if (e.key === 'Escape') {
+      if (E.draft) { closeComposer(); return; }
+      if (E.activeNote) { E.activeNote = null; E.editingId = null; E.replyingId = null; renderReviewPanel(); paintEditor(); return; }
+      closeEditor(); return;
+    }
+    const map = { v: 'select', c: 'review', t: 'text', e: 'retouch', q: 'wm', b: 'draw', h: 'high', r: 'rect', o: 'ellipse', l: 'line', a: 'arrow', w: 'white', i: 'image', x: 'erase' };
     if (!e.ctrlKey && !e.metaKey && map[k]) { e.preventDefault(); setPeTool(map[k]); }
   });
 
@@ -1328,10 +2074,13 @@ const PDFTOOL = (function () {
       card.dataset.uid = p.uid;
       card.title = '点击编辑这一页';
 
-      if (p.ann.length) {
+      if (p.ann.length || (p.notes && p.notes.length)) {
         const b = document.createElement('span');
         b.className = 'badge';
-        b.textContent = '已标注 ' + p.ann.length;
+        const parts = [];
+        if (p.notes && p.notes.length) parts.push('批注 ' + p.notes.length);
+        if (p.ann.length) parts.push('标注 ' + p.ann.length);
+        b.textContent = parts.join(' · ');
         card.appendChild(b);
       }
 
@@ -1427,7 +2176,7 @@ const PDFTOOL = (function () {
         if (!f) continue;
         const { rot, dw, dh } = dims(p);
 
-        if (!p.ann.length) {
+        if (!p.ann.length && !(p.notes && p.notes.length)) {
           const src = await getSrcDoc(cache, p.src);
           const copied = await out.copyPages(src, [p.pageIdx]);
           const pgc = copied[0];
@@ -1492,12 +2241,27 @@ const PDFTOOL = (function () {
         } catch (err) { console.error(err); }
       }
 
+      let extraPages = 0;
+      const allNotes = collectNotes();
+      if (allNotes.length && $('#optReviewNotes') && $('#optReviewNotes').checked) {
+        btn.textContent = '正在生成批注汇总页…';
+        await nextFrame();
+        try {
+          extraPages = await appendReviewAppendix(out, allNotes, k);
+        } catch (err) {
+          console.error(err);
+          toast('批注汇总页生成失败，已导出正文：' + ((err && err.message) || '未知错误'));
+        }
+      }
+
       const bytes = await out.save();
       const name = (($('#pdfName').value || '').trim() || 'EasyPDF-输出').replace(/[\\/:*?"<>|]/g, '_');
       downloadBlob(new Blob([bytes], { type: 'application/pdf' }), name + '.pdf');
+      const totalOut = out.getPageCount();
+      const extraTip = extraPages ? '（含 ' + extraPages + ' 页批注汇总）' : '';
       toast(wmFail
-        ? '已导出 ' + pages.length + ' 页；水印含非英文字符，已自动跳过'
-        : '已导出 PDF，共 ' + pages.length + ' 页');
+        ? '已导出 ' + totalOut + ' 页' + extraTip + '；水印含非英文字符，已自动跳过'
+        : '已导出 PDF，共 ' + totalOut + ' 页' + extraTip);
     } catch (err) {
       console.error(err);
       toast('导出失败：' + (err && err.message ? err.message : '未知错误'));
