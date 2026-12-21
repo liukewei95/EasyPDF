@@ -4,6 +4,8 @@
       <div class="pdf-toolbar">
         <span id="pdfStat">尚未添加文件</span>
         <div class="spacer"></div>
+        <button class="btn ghost" id="btnRotAllL" title="所有页面逆时针旋转 90°">全部左转</button>
+        <button class="btn ghost" id="btnRotAllR" title="所有页面顺时针旋转 90°">全部右转</button>
         <button class="btn ghost" id="btnDetectWm">智能去水印</button>
         <button class="btn ghost danger" id="btnClearPages">清空</button>
       </div>
@@ -137,6 +139,13 @@
       <span class="lab" id="peFontLab">字号</span>
       <input type="range" id="peFont" min="8" max="96" value="18">
       <span class="val" id="peFontV">18</span>
+      <div class="sep"></div>
+      <button class="btn ghost pe-rotbtn" id="peRotL" title="本页逆时针旋转 90°（快捷键 [）">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>左转
+      </button>
+      <button class="btn ghost pe-rotbtn" id="peRotR" title="本页顺时针旋转 90°（快捷键 ]）">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>右转
+      </button>
       <div class="sep"></div>
       <button class="btn ghost" id="peDelSel" disabled>删除选中</button>
       <button class="btn ghost" id="peClearPage">清除本页标注</button>

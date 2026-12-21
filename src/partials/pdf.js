@@ -254,11 +254,24 @@ const PDFTOOL = (function () {
     if (k < 0.4) return;   // 缩略图太小，不画图钉
     const nums = noteNums();
     const active = showSel && p === E.page ? E.activeNote : null;
+    const rot = dims(p).rot;
+    // 页面旋转时坐标跟着旋转，但编号文字保持正立，方便阅读
+    const put = (x, y, label, resolved, isActive, ghost) => {
+      if (rot) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(-rot * Math.PI / 180);
+        drawNotePin(ctx, 0, 0, label, resolved, isActive, ghost);
+        ctx.restore();
+      } else {
+        drawNotePin(ctx, x, y, label, resolved, isActive, ghost);
+      }
+    };
     for (const n of (p.notes || [])) {
-      drawNotePin(ctx, n.x, n.y, nums.get(n) || 0, n.resolved, n === active);
+      put(n.x, n.y, nums.get(n) || 0, n.resolved, n === active);
     }
     if (showSel && p === E.page && E.draft) {
-      drawNotePin(ctx, E.draft.x, E.draft.y, '+', false, true, true);
+      put(E.draft.x, E.draft.y, '+', false, true, true);
     }
   }
 
@@ -1938,6 +1951,11 @@ const PDFTOOL = (function () {
     setZoom(E.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12));
   }, { passive: false });
 
+  $('#peRotL').addEventListener('click', () => rotateCurrent(-90));
+  $('#peRotR').addEventListener('click', () => rotateCurrent(90));
+  $('#btnRotAllL').addEventListener('click', () => rotateAll(-90));
+  $('#btnRotAllR').addEventListener('click', () => rotateAll(90));
+
   $('#pePrev').addEventListener('click', () => navPage(-1));
   $('#peNext').addEventListener('click', () => navPage(1));
   function navPage(d) {
@@ -1989,8 +2007,37 @@ const PDFTOOL = (function () {
       closeEditor(); return;
     }
     const map = { v: 'select', c: 'review', t: 'text', e: 'retouch', q: 'wm', b: 'draw', h: 'high', r: 'rect', o: 'ellipse', l: 'line', a: 'arrow', w: 'white', i: 'image', x: 'erase' };
-    if (!e.ctrlKey && !e.metaKey && map[k]) { e.preventDefault(); setPeTool(map[k]); }
+    if (!e.ctrlKey && !e.metaKey && map[k]) { e.preventDefault(); setPeTool(map[k]); return; }
+    if (!e.ctrlKey && !e.metaKey && (k === '[' || k === ']')) { e.preventDefault(); rotateCurrent(k === ']' ? 90 : -90); }
   });
+
+  /* ---------- 页面旋转 ---------- */
+  function rotatePage(p, deg) {
+    if (!p) return;
+    p.rot = ((((p.rot || 0) + deg) % 360) + 360) % 360;
+    p._t = null;
+    if (E.page === p) {
+      if (E.draft) closeComposer();
+      E.sel = null;
+      E.hover = null;
+      E.drag = null;
+      E.marquee = null;
+    }
+  }
+  function rotateCurrent(deg) {
+    const p = E.page;
+    if (!p || !editorEl.classList.contains('on')) return;
+    rotatePage(p, deg);
+    layoutEditor();
+    toast('本页已' + (deg > 0 ? '右转' : '左转') + ' 90°');
+  }
+  function rotateAll(deg) {
+    if (!pages.length) { toast('请先上传 PDF 文件'); return; }
+    pages.forEach(p => rotatePage(p, deg));
+    if (E.page && editorEl.classList.contains('on')) layoutEditor();
+    renderGrid();
+    toast('全部 ' + pages.length + ' 页已' + (deg > 0 ? '右转' : '左转') + ' 90°');
+  }
 
   /* ---------- 页面列表 ---------- */
   function thumbOf(p) {
@@ -2107,6 +2154,12 @@ const PDFTOOL = (function () {
         return b;
       };
 
+      const rotL = mk('左转 90°（逆时针）',
+        '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+        () => { rotatePage(p, -90); renderGrid(); toast('本页已左转 90°'); }, 'rot');
+      const rotR = mk('右转 90°（顺时针）',
+        '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+        () => { rotatePage(p, 90); renderGrid(); toast('本页已右转 90°'); }, 'rot');
       const edit = mk('编辑这一页',
         '<path d="M15.5 4.5 19.5 8.5 10 18H6v-4z"/><path d="M4 21h16"/>',
         () => openEditor(p), 'edit');
@@ -2114,7 +2167,7 @@ const PDFTOOL = (function () {
         '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
         () => { pages = pages.filter(x => x.uid !== p.uid); renderGrid(); toast('已删除 1 页'); }, 'del');
 
-      bar.append(num, edit, del);
+      bar.append(num, rotL, rotR, edit, del);
       card.append(box, bar);
 
       card.addEventListener('dragstart', e => {
