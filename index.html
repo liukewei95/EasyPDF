@@ -752,6 +752,12 @@ select{height:26px;background:#111116;border:1px solid var(--line);border-radius
       <button class="iconbtn" id="peNext" title="下一页">
         <svg class="ico" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>
       </button>
+      <button class="iconbtn" id="peRotLTop" title="本页左转 90°（逆时针，快捷键 [）">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+      </button>
+      <button class="iconbtn" id="peRotRTop" title="本页右转 90°（顺时针，快捷键 ]）">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+      </button>
       <button class="btn ghost pe-review-toggle" id="peReviewToggle" title="打开 / 收起审阅批注面板">
         <svg class="ico" viewBox="0 0 24 24" style="width:14px;height:14px"><path d="M4.5 5.5h15v10.5h-9.2L6 19.2v-3.2H4.5z"/><path d="M8.5 9.2h7M8.5 12.4h4.6"/></svg>
         批注 <b id="peReviewCount">0</b>
@@ -4392,6 +4398,8 @@ const PDFTOOL = (function () {
 
   $('#peRotL').addEventListener('click', () => rotateCurrent(-90));
   $('#peRotR').addEventListener('click', () => rotateCurrent(90));
+  $('#peRotLTop').addEventListener('click', () => rotateCurrent(-90));
+  $('#peRotRTop').addEventListener('click', () => rotateCurrent(90));
   $('#btnRotAllL').addEventListener('click', () => rotateAll(-90));
   $('#btnRotAllR').addEventListener('click', () => rotateAll(90));
 

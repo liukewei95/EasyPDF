@@ -1953,6 +1953,8 @@ const PDFTOOL = (function () {
 
   $('#peRotL').addEventListener('click', () => rotateCurrent(-90));
   $('#peRotR').addEventListener('click', () => rotateCurrent(90));
+  $('#peRotLTop').addEventListener('click', () => rotateCurrent(-90));
+  $('#peRotRTop').addEventListener('click', () => rotateCurrent(90));
   $('#btnRotAllL').addEventListener('click', () => rotateAll(-90));
   $('#btnRotAllR').addEventListener('click', () => rotateAll(90));
 
